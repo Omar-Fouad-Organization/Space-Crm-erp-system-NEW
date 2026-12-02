@@ -14,6 +14,16 @@ test('exhibition revenue preserves currency groups and distinct booth/sponsor or
 test('redacted money and unrecorded analytics never become invented zero totals',()=>{
  assert.equal(moneyGroups([{currency:'USD'}]),null);assert.equal(totalsLabel(null),'Not available');assert.equal(metricLabel(undefined),'Not recorded');assert.equal(metricLabel(0),'0');assert.equal(metricLabel(null,'/5.0'),'Not recorded');
 });
+
+test('booth summary retains EGP, USD and fractional amounts without conversion or an invented currency',()=>{
+ const booths=[{total_price:'1000.25',currency:'EGP'},{total_price:'2000.10',currency:'EGP'},{total_price:'12.05',currency:'USD'},{total_price:'0.10',currency:'USD'},{total_price:'0.20',currency:'USD'}];
+ const totals=moneyGroups(booths,'total_price');
+ assert.deepEqual(totals,{EGP:3000.35,USD:12.35});
+ assert.equal(totalsLabel(totals),'EGP\u00a03,000.35 · $12.35');
+ assert.equal(totalsLabel(moneyGroups([{total_price:50}],'total_price')),'Not available');
+ assert.equal(totalsLabel(moneyGroups([{total_price:null,currency:'EGP'}],'total_price')),'Not available');
+ assert.equal(totalsLabel(moneyGroups([],'total_price')),'No recorded revenue');
+});
 test('cash trend includes current receipts and corrections for an older deal and excludes other events/currencies',()=>{
  const raw={meta:{settings:{currency:'EGP'}},deals:[{id:'1',exhibition_id:'2',created_at:'2020-01-01',stage:'closed_won',deal_value:100,currency:'EGP'},{id:'2',exhibition_id:'3',created_at:'2026-11-01',stage:'talking',deal_value:800,currency:'USD'}],payments:[{deal_id:'1',paid_date:'2026-11-02',amount:'100.25',currency:'EGP'},{deal_id:'1',paid_date:'2026-11-03',amount:'-10.25',currency:'EGP'},{deal_id:'2',paid_date:'2026-11-03',amount:'900',currency:'USD'}]};
  const result=dashboardProjection(raw,'2','2026-10-01');assert.equal(result.deals.length,0);assert.deepEqual(result.revenueData,[{month:'2026-11',revenue:90,deals:0}]);
@@ -28,9 +38,12 @@ test('active commercial detail and dashboard routes consume the corrected projec
  assert.match(fs.readFileSync('src/pages/BoothDetail.tsx','utf8'),/linkedBoothDeal/);
  assert.match(fs.readFileSync('src/pages/ExpoDetail.tsx','utf8'),/exhibitionProjection/);
  assert.match(fs.readFileSync('src/pages/Dashboard.tsx','utf8'),/dashboardRecords/);
+ assert.match(fs.readFileSync('src/pages/BoothsPage.tsx','utf8'),/moneyGroups\(booths, 'total_price'\)/);
+ assert.match(fs.readFileSync('src/pages/BoothsPage.tsx','utf8'),/totalsLabel\(stats.totalRevenue\)/);
+ assert.match(fs.readFileSync('src/pages/BoothsPage.tsx','utf8'),/overflowWrap: 'anywhere'/);
  for(const p of ['BoothDetail','ExpoDetail'])assert.doesNotMatch(fs.readFileSync('src/pages/'+p+'.tsx','utf8'),/currency: 'USD'/);
 });
 
 test('commercial projection repairs preserve original classes and field structure',()=>{
- for(const name of ['Dashboard','BoothDetail','ExpoDetail','Sponsorship']){const path='src/pages/'+name+'.tsx';const before=execFileSync('git',['show','8533075f5c759eb1b531ecd9b7211c1141415ffc:'+path],{encoding:'utf8'});assert.deepEqual(fs.readFileSync(path,'utf8').match(/className="[^"]*"/g),before.match(/className="[^"]*"/g),path);}
+ for(const name of ['Dashboard','BoothDetail','ExpoDetail','Sponsorship','BoothsPage']){const path='src/pages/'+name+'.tsx';const before=execFileSync('git',['show','8533075f5c759eb1b531ecd9b7211c1141415ffc:'+path],{encoding:'utf8'});assert.deepEqual(fs.readFileSync(path,'utf8').match(/className="[^"]*"/g),before.match(/className="[^"]*"/g),path);}
 });

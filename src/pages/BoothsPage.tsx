@@ -1,4 +1,5 @@
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
+import {moneyGroups,totalsLabel} from '@/lib/commercialViews';
 import {authorizeExport} from '@/crm/api';
 import {useQuickCreate} from '@/hooks/useQuickCreate';
 import React, { useState, useEffect } from 'react';
@@ -249,7 +250,7 @@ const Booths = () => {
     occupied: booths.filter(b => b.status === 'Occupied').length,
     maintenance: booths.filter(b => b.status === 'Maintenance').length,
     totalArea: booths.reduce((sum, booth) => sum + (booth.size_sqm || 0), 0),
-    totalRevenue: booths.reduce((sum, booth) => sum + (booth.total_price || 0), 0)
+    totalRevenue: moneyGroups(booths, 'total_price')
   };
 
   const getStatusIcon = (status: string) => {
@@ -479,7 +480,7 @@ const Booths = () => {
               </div>
 
               <div className="text-2xl font-bold text-gray-900">
-                {formatCurrency(stats.totalRevenue)}
+                <span style={{display: 'block', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere'}}>{totalsLabel(stats.totalRevenue).replaceAll('\u00a0', ' ')}</span>
               </div>
 
             </CardContent>

@@ -1,0 +1,86 @@
+{
+  "verified_at": "2026-12-02T15:49:52.141Z",
+  "scope": "protected staging only",
+  "status": "PASS",
+  "releases": {
+    "erp": "erp-d09881f-security3",
+    "website": "website-c4a21d1-security1"
+  },
+  "backend": {
+    "erp": {
+      "passed": 253,
+      "assertions": 3190
+    },
+    "website": {
+      "passed": 92,
+      "assertions": 595
+    },
+    "evidence": "verification-summary.json (aggregate); original full logs/JUnit retained in the authorized workspace"
+  },
+  "frontend": {
+    "erp": 43,
+    "website": 25,
+    "focused_currency_and_preserved_source_recheck": 20,
+    "navigation": 38,
+    "typecheck": "PASS both",
+    "build": "PASS both; final ERP build rechecked"
+  },
+  "audits": {
+    "composer_both": 0,
+    "npm_full_both": 0,
+    "npm_runtime_both": 0
+  },
+  "browser": {
+    "smoke_checks": 15,
+    "responsive_followup_checks": 4,
+    "value_bounds": [
+      {
+        "numericLineCount": 1,
+        "value": "EGP 3,000.00",
+        "width": 1440,
+        "contained": true,
+        "client": 84,
+        "scroll": 84
+      },
+      {
+        "numericLineCount": 1,
+        "value": "EGP 3,000.00",
+        "width": 1280,
+        "contained": true,
+        "client": 64,
+        "scroll": 64
+      },
+      {
+        "numericLineCount": 1,
+        "value": "EGP 3,000.00",
+        "width": 390,
+        "contained": true,
+        "client": 104,
+        "scroll": 104
+      }
+    ],
+    "api_errors": 0,
+    "javascript_errors": 0,
+    "blocked_mutations": 0,
+    "scope": "read-only projections plus correct-credential logins; not a repeated mutation cycle"
+  },
+  "preservation": {
+    "business_content_tables_unchanged": 95,
+    "audit_tables_existing_rows_unchanged": 2,
+    "appended_read_audits": 2,
+    "private_assets": "SHA256 match",
+    "apache_protection": "SHA256 match",
+    "workers": "all three RUNNING",
+    "horizonooh_https": 200,
+    "operational_migrations": 0
+  },
+  "github_actions": "Local and protected-staging results below predate this push. New commit-specific GitHub Actions results are reported separately in the PR.",
+  "merge": false,
+  "commercial_activation": false,
+  "source_changes": "Verified local source and lock corrections submitted on the existing Draft PR branches; publication commits are recorded in the PR verification updates.",
+  "limitations": [
+    "Existing non-security Vite chunk/import warnings",
+    "Live mail/scanner/commercial activation remain disabled or unverified as previously documented"
+  ],
+  "environment_note": "Windows sandbox readable/writable status required a temporary backend/cache copy for website tests; same source and locked dependencies, no application/vendor bypass. Disposable MySQL stopped cleanly."
+}

@@ -24,5 +24,12 @@ export function expectedPreservedSource(path, before) {
     assert.equal(createHash('sha256').update(current).digest('hex'),'91797f68ecd39847c01e1726cd090dae1a49cc72787ce15d248b8608d5a2ee7a','Unreviewed client layout/source change');
     return current;
   }
-  return path === 'src/pages/BoothsPage.tsx' ? before.replace("        <EditBoothDialog\n          isOpen={editDialogOpen}\n          onClose={() => setEditDialogOpen(false)}\n          onSuccess={loadBooths}\n          booth={selectedBooth}\n        />\n\n", '') : before;
+  if (path === 'src/pages/BoothsPage.tsx') {
+    // Only the reviewed currency projection changes; original markup remains frozen.
+    return before.replace("        <EditBoothDialog\n          isOpen={editDialogOpen}\n          onClose={() => setEditDialogOpen(false)}\n          onSuccess={loadBooths}\n          booth={selectedBooth}\n        />\n\n", '')
+      .replace("import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';", "import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';\nimport {moneyGroups,totalsLabel} from '@/lib/commercialViews';")
+      .replace("totalRevenue: booths.reduce((sum, booth) => sum + (booth.total_price || 0), 0)", "totalRevenue: moneyGroups(booths, 'total_price')")
+      .replace('{formatCurrency(stats.totalRevenue)}', "<span style={{display: 'block', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere'}}>{totalsLabel(stats.totalRevenue).replaceAll('\\u00a0', ' ')}</span>");
+  }
+  return before;
 }
