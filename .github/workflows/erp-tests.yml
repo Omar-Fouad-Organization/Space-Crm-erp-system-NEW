@@ -100,7 +100,7 @@ jobs:
           MYSQL_TEST_PORT: ${{ job.services.mysql.ports[3306] }}
         run: |
           php -r '$p = new PDO("mysql:host=127.0.0.1;port=".getenv("MYSQL_TEST_PORT"), "root", "disposable_root_only"); $p->exec("CREATE DATABASE green_life_expo_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); $p->exec("GRANT ALL PRIVILEGES ON green_life_expo_test.* TO ". $p->quote("erp_ci") ."@". $p->quote("%"));'
-          printf 'APP_ENV=testing\nAPP_KEY=base64:d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c=\n' > ../.readiness-website/backend/.env
+          php -r 'echo "APP_ENV=testing\nAPP_KEY=base64:".base64_encode(str_repeat("w", 32))."\n";' > ../.readiness-website/backend/.env
           cp ../.readiness-website/backend/.env ../.readiness-website/backend/.env.testing
           composer install --working-dir=../.readiness-website/backend --no-interaction --prefer-dist --no-progress
           echo "P13_WEBSITE_BACKEND=$GITHUB_WORKSPACE/.readiness-website/backend" >> "$GITHUB_ENV"

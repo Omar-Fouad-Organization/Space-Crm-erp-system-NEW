@@ -84,7 +84,7 @@ class ReadinessDocumentsHttpTest extends TestCase
     {
         $response = $client->request($method, $path, ['http_errors' => false, 'timeout' => 15] + $options);
         $body = (string) $response->getBody();
-        $this->assertSame($expected, $response->getStatusCode(), substr($body, 0, 600));
+        $this->assertSame($expected, $response->getStatusCode(), $method.' '.$path.' '.substr($body, 0, 600));
         return json_decode($body, true) ?? ['raw' => $body];
     }
 
@@ -99,6 +99,9 @@ class ReadinessDocumentsHttpTest extends TestCase
         $f['user']->forceFill(['password' => Hash::make($password)])->save();
         $this->identity = $f['member']->identity_id;
         $parsed = is_file($website.'/.env.testing') ? \Dotenv\Dotenv::parse(file_get_contents($website.'/.env.testing')) : [];
+        $websiteKey = $parsed['APP_KEY'] ?? config('app.key');
+        $this->assertSame(32, strlen((string) base64_decode(substr($websiteKey, 7), true)), 'Use a valid disposable companion encryption key.');
+        $this->assertNotSame(config('app.key'), $websiteKey, 'The paired test must preserve independent application keys.');
         $database = config('database.connections.mysql');
         $websiteDatabase = array_replace($database, ['database' => 'green_life_expo_test',
             'username' => $parsed['DB_USERNAME'] ?? $database['username'], 'password' => $parsed['DB_PASSWORD'] ?? $database['password']]);
@@ -138,7 +141,7 @@ class ReadinessDocumentsHttpTest extends TestCase
             'SESSION_DRIVER' => 'file', 'SESSION_SECURE_COOKIE' => 'false', 'MAIL_MAILER' => 'array', 'BCRYPT_ROUNDS' => '4',
             'READINESS_DOCUMENTS_ENABLED' => 'true', 'PARTICIPANT_PORTAL_SERVICE_KEY' => str_repeat('p', 40),
             'PARTICIPANT_PORTAL_MEDIA_KEY' => str_repeat('m', 40)];
-        $websiteEnvironment = $baseEnvironment + ['APP_KEY' => $parsed['APP_KEY'] ?? config('app.key'),
+        $websiteEnvironment = $baseEnvironment + ['APP_KEY' => $websiteKey,
             'APP_URL' => 'http://127.0.0.1:'.$portalPort, 'DB_DATABASE' => 'green_life_expo_test',
             'DB_USERNAME' => $websiteDatabase['username'], 'DB_PASSWORD' => $websiteDatabase['password'],
             'PARTICIPANT_PORTAL_ENABLED' => 'true', 'PARTICIPANT_PORTAL_ERP_URL' => 'http://127.0.0.1:'.$erpPort,
