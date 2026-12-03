@@ -88,4 +88,36 @@ class ExhibitorReadinessController extends Controller
             return ['id' => $id, 'created_at' => $at];
         }, 3);
     }
+
+    public function document(Request $request, int $event, int $deal, int $revision, ExhibitorReadiness $readiness)
+    {
+        $readiness->staff($event, 'review', $request->user());
+        $documents = app(\App\Services\ReadinessDocuments::class);
+        $documents->gate();
+        $record = $readiness->staffDeals($event, $request->user())->where('deals.id', $deal)->first();
+        abort_unless($record, 404);
+        $submission = DB::table('readiness_document_submissions as s')->join('readiness_results as r', 'r.id', '=', 's.result_id')
+            ->where('s.id', $revision)->where('r.deal_id', $deal)->where('r.client_id', $record->client_id)
+            ->where('r.booth_id', $record->booth_id)->where('s.exhibition_id', $event)->select('s.*', 'r.requirement_id')->first();
+        abort_unless($submission, 404);
+        $requirement = $readiness->requirements($event)->where('id', $submission->requirement_id)->first();
+        abort_unless($requirement, 404);
+        $documents->verify($record, $requirement, $submission);
+        $member = DB::table('portal_memberships')->where('id', $submission->membership_id)->first();
+        $requirement->version = $submission->requirement_version;
+        $scope = $documents->scope($record, $requirement, $member, $submission->result_version - 1);
+        [$bytes, $mime] = app(\App\Services\ParticipantMedia::class)->read([
+            'purpose' => 'readiness.download', 'file_id' => $submission->media_id, ...$scope,
+            'expected_sha256' => $submission->sha256, 'scan_reference' => $submission->scan_reference,
+            'employee_id' => $request->user()->id,
+        ]);
+        abort_unless($mime === 'application/pdf' && strlen($bytes) === $submission->bytes
+            && hash_equals($submission->sha256, hash('sha256', $bytes)), 502, 'Evidence delivery integrity failed.');
+        app(\App\Services\B2BProfiles::class)->audit($event, 'readiness_results', $submission->result_id,
+            'readiness_document_read', $request->user(), ['document_revision' => $revision]);
+        return response($bytes)->withHeaders(['Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="readiness-evidence.pdf"',
+            'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox"]);
+    }
 }

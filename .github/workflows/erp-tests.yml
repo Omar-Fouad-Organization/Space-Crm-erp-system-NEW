@@ -88,6 +88,22 @@ jobs:
         env:
           MYSQL_TEST_PORT: ${{ job.services.mysql.ports[3306] }}
         run: echo "DB_PORT=$MYSQL_TEST_PORT" >> "$GITHUB_ENV"
+      - name: Checkout reviewed companion website for signed HTTP integration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Omar-Fouad-Organization/Premium-website
+          ref: d05dc4b54f2fa3098a7f83f0a86252782c42347d # Reviewed Phase 13 website companion, immutable commit.
+          path: .readiness-website
+          persist-credentials: false
+      - name: Prepare companion disposable database and locked dependencies
+        env:
+          MYSQL_TEST_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          php -r '$p = new PDO("mysql:host=127.0.0.1;port=".getenv("MYSQL_TEST_PORT"), "root", "disposable_root_only"); $p->exec("CREATE DATABASE green_life_expo_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); $p->exec("GRANT ALL PRIVILEGES ON green_life_expo_test.* TO ". $p->quote("erp_ci") ."@". $p->quote("%"));'
+          printf 'APP_ENV=testing\nAPP_KEY=base64:d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c=\n' > ../.readiness-website/backend/.env
+          cp ../.readiness-website/backend/.env ../.readiness-website/backend/.env.testing
+          composer install --working-dir=../.readiness-website/backend --no-interaction --prefer-dist --no-progress
+          echo "P13_WEBSITE_BACKEND=$GITHUB_WORKSPACE/.readiness-website/backend" >> "$GITHUB_ENV"
       - name: Install locked PHP dependencies
         # Generated CI-only files prevent suppressed dotenv missing-file warnings.
         # All connection/key values still come from this job's disposable env.

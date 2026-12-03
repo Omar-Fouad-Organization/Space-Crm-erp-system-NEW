@@ -81,6 +81,7 @@ Route::prefix('api/b2b')->middleware([CrmAuthenticated::class,'throttle:120,1,b2
     Route::post('readiness/{event}/requirements',[\App\Http\Controllers\ExhibitorReadinessController::class,'configure'])->whereNumber('event');
     Route::post('readiness/{event}/{deal}/review',[\App\Http\Controllers\ExhibitorReadinessController::class,'review'])->whereNumber(['event','deal']);
     Route::post('readiness/{event}/{deal}/handover',[\App\Http\Controllers\ExhibitorReadinessController::class,'handover'])->whereNumber(['event','deal']);
+    Route::get('readiness/{event}/{deal}/documents/{revision}',[\App\Http\Controllers\ExhibitorReadinessController::class,'document'])->whereNumber(['event','deal','revision']);
     Route::get('operations',[\App\Http\Controllers\B2BOperationsController::class,'index']);
     Route::post('operations/{action}/{id}',[\App\Http\Controllers\B2BOperationsController::class,'command'])->where('action','hosted|benefit|arrival|meeting')->whereNumber('id');
     Route::get('export',[$c,'export'])->middleware('throttle:5,1,b2b-export');

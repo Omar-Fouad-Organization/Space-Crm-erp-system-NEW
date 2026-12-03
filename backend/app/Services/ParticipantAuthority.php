@@ -40,14 +40,14 @@ class ParticipantAuthority
         abort_if(array_diff(array_keys($input),['identity_id','membership_id','exhibition_id','operation','command_id','payload','page','authentication']),422,'Unsupported participant command fields.');
         $v=Validator::make($input,[
             'identity_id'=>'required|uuid','membership_id'=>'required|uuid','exhibition_id'=>'required|integer|min:1',
-            'operation'=>'required|in:overview,profile,amendment,categories,matches,meetings,discover,team,activity,requests,readiness,readiness.submit,media.authorize,profile.submit,invitation.respond,request.submit,team.revoke,participation.withdraw,membership.leave',
+            'operation'=>'required|in:overview,profile,amendment,categories,matches,meetings,discover,team,activity,requests,readiness,readiness.upload,readiness.submit,media.authorize,profile.submit,invitation.respond,request.submit,team.revoke,participation.withdraw,membership.leave',
             'command_id'=>'nullable|uuid','payload'=>'present|array','page'=>'sometimes|integer|min:1|max:10000',
             'authentication'=>'sometimes|array:device_id,auth_version','authentication.device_id'=>'required_with:authentication|uuid','authentication.auth_version'=>'required_with:authentication|integer|min:1',
         ])->validate();
-        $cap=match($v['operation']){'profile.submit','readiness.submit'=>'profile.submit','invitation.respond'=>'meetings.respond','request.submit'=>'requests.submit','team.revoke'=>'team.manage','participation.withdraw'=>'consent.withdraw',default=>'view'};
+        $cap=match($v['operation']){'profile.submit','readiness.submit','readiness.upload'=>'profile.submit','invitation.respond'=>'meetings.respond','request.submit'=>'requests.submit','team.revoke'=>'team.manage','participation.withdraw'=>'consent.withdraw',default=>'view'};
         return DB::transaction(function()use($v,$cap){
             $write=in_array($v['operation'],['readiness.submit','profile.submit','invitation.respond','request.submit','team.revoke','participation.withdraw','membership.leave'],true);
-            $fields=['readiness.submit'=>['requirement_id','requirement_version','version','response'],'profile.submit'=>['profile','profile_version','intent','draft_id','draft_version'],'invitation.respond'=>['match_id','version','action'],'request.submit'=>['kind','target_id','note','email','role'],'team.revoke'=>['membership_id'],'participation.withdraw'=>['reason'],'membership.leave'=>[]];
+            $fields=['readiness.submit'=>['requirement_id','requirement_version','version','response','media_id'],'profile.submit'=>['profile','profile_version','intent','draft_id','draft_version'],'invitation.respond'=>['match_id','version','action'],'request.submit'=>['kind','target_id','note','email','role'],'team.revoke'=>['membership_id'],'participation.withdraw'=>['reason'],'membership.leave'=>[]];
             if($write)abort_if(array_diff(array_keys($v['payload']),$fields[$v['operation']]),422,'Unsupported participant action fields.');
             abort_if($write && empty($v['authentication']),422,'Authenticated participant session attestation is required.');
             if($write){$control=DB::table('portal_identity_controls')->where('identity_id',$v['identity_id'])->lockForUpdate()->first();abort_unless($control && !$control->disabled_at,403,'Participant account access is revoked.');}
@@ -67,6 +67,7 @@ class ParticipantAuthority
             $result = match ($v['operation']) {
                 'readiness' => ['readiness' => app(ExhibitorReadiness::class)->portal($p, $m, null, (int) ($v['page'] ?? 1))],
                 'readiness.submit' => app(ExhibitorReadiness::class)->portal($p, $m, $v['payload']),
+                'readiness.upload' => app(ExhibitorReadiness::class)->uploadContext($p, $m, $v['payload']),
                 default => $write ? $this->mutate($v, $m, $p) : $this->read($v, $m, $p),
             };
             if($write){

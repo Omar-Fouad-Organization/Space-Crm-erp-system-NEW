@@ -19,6 +19,7 @@ type Requirement = {
   display_order: number;
 };
 type Result = Requirement & {
+  document?: {enabled:boolean;verified:boolean;revision?:number;bytes?:number;sha256?:string;scan_reference?:string;scanned_at?:string;revisions?:{id:number;result_version:number;created_at:string;bytes:number}[]};
   requirement_version: number;
   status: string;
   response?: string;
@@ -113,7 +114,17 @@ export default function ExhibitorReadiness({event}:{event:string}) {
       <p>{label(row.status)} · {row.completed}/{row.applicable} completed · {row.pending} pending · {row.review} for review</p>
       {row.items.map(item => <div key={item.id} className="space-y-2 border-t pt-2">
         <p>{item.title_en} · {label(item.status)}{!item.active && ' · Inactive'}{item.due_date && ' · Due '+item.due_date}</p>
-        {item.type==='document' && <p>Document completion is unavailable.</p>}
+        {item.type==='document' && (!item.document?.enabled ? <p>Document completion is unavailable.</p> : <div className="space-y-2">
+          <p>{item.document.verified?'Current clean scan and integrity verified.':'Current document verification unavailable; this item cannot complete readiness.'}</p>
+          {item.document.revision&&<p>Current submission #{item.document.revision} · {item.document.bytes} bytes · scanned {item.document.scanned_at}</p>}
+          {can('b2b.readiness.review')&&item.document.revision&&<>
+            <p className="break-all">SHA-256: {item.document.sha256}</p>
+            <a className="underline" href={import.meta.env.BASE_URL+'api/'+base+'/'+row.deal_id+'/documents/'+item.document.revision}>Review current private PDF</a>
+            {!!item.document.revisions?.length&&<details><summary>Document revisions</summary>{item.document.revisions.map(revision=><p key={revision.id}>
+              #{revision.id} · submitted version {revision.result_version} · {revision.created_at} · {revision.bytes} bytes · <a className="underline" href={import.meta.env.BASE_URL+'api/'+base+'/'+row.deal_id+'/documents/'+revision.id}>Review private revision</a>
+            </p>)}</details>}
+          </>}
+        </div>)}
         {item.response && <p className="whitespace-pre-wrap break-words">{item.response}</p>}
         {item.feedback && <p className="whitespace-pre-wrap break-words">{item.feedback}</p>}
         {item.active && can('b2b.readiness.review') && !['approved','not_applicable'].includes(item.status) && <div className="flex flex-wrap gap-2">
