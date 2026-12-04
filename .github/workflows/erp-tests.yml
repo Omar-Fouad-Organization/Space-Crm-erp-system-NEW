@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Omar-Fouad-Organization/Premium-website
-          ref: 3c79736a8f589e9da53e0fd5a0cfbacfdbd6c213 # Reviewed CMS branding/SEO companion, immutable commit.
+          ref: d2eefba436ecbe0e275d190d50fe9fdbad7a2a58 # Reviewed CMS corrections + Laravel security fix, immutable commit.
           path: .readiness-website
           persist-credentials: false
       - name: Prepare companion disposable database and locked dependencies

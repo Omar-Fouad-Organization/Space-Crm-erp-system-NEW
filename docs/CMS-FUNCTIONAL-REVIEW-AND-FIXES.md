@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-The existing React editors, Laravel signed delegation gateway, separate databases, public components and employee session system are retained. No migration, account change, dependency upgrade, business-data cleanup or unrelated feature activation is included.
+The existing React editors, Laravel signed delegation gateway, separate databases, public components and employee session system are retained. No migration, account change, business-data cleanup or unrelated feature activation is included. The only dependency correction is the required Website Laravel security release described below; all other locked packages and frontend dependencies are unchanged.
 
 **Verified on the deployed origin, read-only:** all 13 ERP Website Management sections loaded with HTTP 200 and no page errors: Overview, Logo, Design, Photos, Content, Settings, SEO, Packages, FAQs, Language, Blogs, Partners and Location. The saved original logo decoded as a 1024×1024 WebP; `/favicon.ico` returned 200 and decoded. The latter historical file contains PNG bytes despite its filename; it was retained, not rewritten. Successful loading alone does not prove editing works.
 
@@ -48,8 +48,9 @@ All resource families are also covered by the Website's signed-gateway field/UUI
 - ERP frontend: **46/46 passed**, including preservation and uncertain-save regressions.
 - Website frontend: **28/28 passed**, including branding helper and original design preservation checks.
 - Website focused CMS PHP: **26/26 passed, 205 assertions**, including true WebP/ICO, excessive size/dimensions, nonexistent assets and referenced-file deletion protection.
-- Final paired browser/PHP and full Website results: pending final execution below.
-- Both isolated production builds passed; final TypeScript checks and GitHub CI are recorded below when complete.
+- Website full PHP after the security correction: **99/99 passed, 678 assertions**, plus the new exponent regression **1/1 passed, 12 assertions**. The latter checks oversized positive/negative exponents for five numeric rules and normal inputs; no unbounded allocation is attempted.
+- Paired real HTTP/Chrome acceptance after the security correction: **31/31 browser checks passed**, **1 PHP test / 57 assertions**. Nine additional ERP CMS gateway tests also passed. Public PNG/WebP and favicon refreshes, actual Design and bilingual Content editor saves, settings/photos/translation/package/partner/location bindings, blog publication/unpublication, missing-image fallback and restricted-role controls were exercised.
+- Both isolated production builds, TypeScript checks and all 38 ERP sidebar destinations passed. Desktop, footer and mobile screenshots were inspected; uploaded logos retain their color and keep the language/menu controls usable.
 
 Browser checks wait for actual CMS URL assignment and image decoding. An earlier failure sampled the initial fallback before asynchronous settings loaded; the corrected test requires both header and footer images. That test timing issue is not reported as an application defect.
 
@@ -61,7 +62,11 @@ The active server releases remain ERP `erp-fd50bcf-phase14` (source `fd50bcf9835
 
 ## Release boundary / remaining acceptance
 
-Website CMS code is pushed at `3c79736a8f589e9da53e0fd5a0cfbacfdbd6c213`. The first CMS CI [run 47326701813](https://github.com/Omar-Fouad-Organization/Premium-website/actions/runs/47326701813) passed frontend tests, TypeScript, build and JavaScript audits, but its PHP job stopped at `composer audit --locked`, before executing PHPUnit. It reports high-severity `PKSA-7567-ypy7-f3yn` / `CVE-2026-142610` on locked Laravel 13.43.0 (numeric validation resource exhaustion; reported 4 December 2026; audit identifies 13.44.1 as the fixed 13.x boundary). This pre-existing dependency is unchanged by the CMS patch. Do not ignore the advisory or call CI green. A separately reviewed minimal security dependency correction is required before release; final-code CI results will be recorded below.
+Website CMS/layout corrections were first pushed at `3c79736a8f589e9da53e0fd5a0cfbacfdbd6c213`. Its [CI run 47327653685](https://github.com/Omar-Fouad-Organization/Premium-website/actions/runs/47327653685) passed frontend tests, TypeScript, build and JavaScript audits, but PHP stopped at `composer audit --locked`, before PHPUnit. It reported high-severity `PKSA-7567-ypy7-f3yn` / `CVE-2026-142610` on Laravel 13.43.0. The [reviewed Laravel advisory](https://github.com/advisories/GHSA-c25c-x5r7-2v5m), added to the advisory database on 4 December, identifies 13.44.1 as the fixed 13.x boundary for numeric validation resource exhaustion.
+
+The compatible correction updates **only** the Website `laravel/framework` lock entry from 13.43.0 to **13.44.1**. Composer verified every other runtime/development package and the root content hash unchanged; no scripts or installation were run during lock resolution. Installation/testing occurred only in the isolated backend. Composer audit then reported no vulnerability advisories. No security gate or advisory was suppressed. `CmsGatewayTest.php` adds safe bounded extreme-exponent and normal-number regression coverage. ERP already locks fixed Laravel 12.74.0 and needs no framework change. Final commit/CI identities are recorded below.
+
+The security-corrected Website commit is `d2eefba436ecbe0e275d190d50fe9fdbad7a2a58`. ERP's first CMS [CI run 47328114885](https://github.com/Omar-Fouad-Organization/Space-Crm-erp-system-NEW/actions/runs/47328114885), code `9a0080f31165f567102497fd51e8cdcbb2749914`, passed both jobs: **280 PHP tests / 3516 assertions**, 46 frontend tests, 38 navigation destinations, TypeScript, production build and dependency audits. CI's paired fixture performs actual signed HTTP; it does not claim Chrome coverage, which is separately local. Final CI for the updated companion pin/browser assertion is pending below.
 
 No CMS corrections have yet been deployed. The task prompt §14 requires explicit approval for the exact scope of any deployed-origin write test. Thus live replacement-logo/favicon acceptance is **blocked on that approval**, not passed based on localhost results. A proposed reversible test must capture current versions/values/assets, upload only new synthetic assets, temporarily update only `logo_url`/`favicon_url`, verify public desktop/mobile rendering, and restore the exact captured values using current versions. Remove only newly uploaded unreferenced test files, never original assets. Abort restoration on an intervening edit; never restore the whole database.
 
