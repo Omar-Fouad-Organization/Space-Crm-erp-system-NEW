@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 // Phase 6.3 permits only removal of the exact redundant edit-dialog mount.
 // Every other byte of each locked business page/layout remains protected.
 export function expectedPreservedSource(path, before) {
+  // Stage 1 adds only a permission-gated readiness entry and deep-link selection.
+  const stage1={"src/pages/Expos.tsx":"a9d75122ce72f11246671c4ee866529f63863fce509e7db33d4bec23eb315221","src/pages/ExpoDetail.tsx":"416a2846d09b2d415fdf8ecc9cab9893a1eb141826f696d40d6b45609ce6f3fb"};
+  if(stage1[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage1[path],'Unreviewed exhibition navigation change');return current;}
   // Phase 9 adds only authorized source navigation and capability-safe loading.
   if(path==='src/pages/TasksPage.tsx'){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),'3d4df89222e89592f68e60879c46e479ab878f27a477fe38de848f37dd4efcc2','Unreviewed task integration change');return current;}
   const phase8={"src/pages/Dashboard.tsx":"a57ea24d16b53896e1062d021b5000c6b196ceddaab2ff2aaa3826255a0ae2b7","src/pages/BoothDetail.tsx":"33b67ef316d492e642275f81e75a74b961c2b9f6038ed18f0fa243a1f60f4987","src/pages/ExpoDetail.tsx":"4438e4981aae8df131c0883ba9d75a7a5a91c7a98f7564267cb9d0eb4438b897","src/pages/Sponsorship.tsx":"90f51f1cdd3164935607f8403355cc47ae4632d9c8c5f9578dea84b3fcc30da0"};

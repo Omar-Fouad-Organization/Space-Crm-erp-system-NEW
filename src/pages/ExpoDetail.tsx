@@ -9,7 +9,7 @@ import {useAuth} from '@/contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft,
@@ -105,7 +105,15 @@ const ExpoDetail = () => {
   const loadVersion=useRef(0);
   const [loading, setLoading] = useState(true);
   const [expoData, setExpoData] = useState<ExpoData | null>(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') || 'overview';
+  const activeTab = ['overview','exhibitors','timeline','analytics',...(can('b2b.readiness.view')?['readiness']:[])].includes(requestedTab) ? requestedTab : 'overview';
+  const setActiveTab = (value:string) => setSearchParams(previous => {const next=new URLSearchParams(previous);next.set('tab',value);return next;},{replace:true});
+  useEffect(() => {
+    if (loading || activeTab !== 'readiness') return;
+    const frame = requestAnimationFrame(() => document.getElementById('expo-detail-tabs')?.scrollIntoView({block:'start'}));
+    return () => cancelAnimationFrame(frame);
+  }, [activeTab, loading]);
 
   useEffect(() => {
     loadExpoData();
@@ -633,7 +641,7 @@ const ExpoDetail = () => {
       </div>
 
       {/* Detailed Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+      <Tabs id="expo-detail-tabs" value={activeTab} onValueChange={setActiveTab} className="space-y-4" style={{scrollMarginTop:'6rem'}}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="exhibitors">Exhibitors</TabsTrigger>

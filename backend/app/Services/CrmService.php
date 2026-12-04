@@ -136,6 +136,18 @@ class CrmService
                 $data['amount'] = $deal->amount;
                 $data['paid_amount'] = $dealData['paid_amount'];
                 $data['remaining_amount'] = $dealData['remaining_amount'];
+                $data['credit_amount'] = $dealData['credit_amount'];
+                // Only expose links already visible through the existing deal projection.
+                unset($data['client_id'], $data['client_id_label'], $data['exhibition_id'], $data['exhibition_id_label']);
+                if (!isset($data['deal_id'])) unset($data['deal_id_label']);
+                if (isset($data['deal_id'])) {
+                    foreach (['client_id', 'exhibition_id'] as $field) {
+                        if (isset($dealData[$field], $dealData[$field.'_label'])) {
+                            $data[$field] = $dealData[$field];
+                            $data[$field.'_label'] = $dealData[$field.'_label'];
+                        }
+                    }
+                }
                 $data['status'] = $this->cents($data['remaining_amount']) === 0 ? 'paid' : 'outstanding';
             }
         }
