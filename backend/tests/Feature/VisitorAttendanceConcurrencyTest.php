@@ -47,6 +47,7 @@ class VisitorAttendanceConcurrencyTest extends TestCase
             foreach ($workers as $worker) { $worker->wait();$this->assertSame(0,$worker->getExitCode(),$worker->getErrorOutput());$results[]=json_decode($worker->getOutput(),true,flags:JSON_THROW_ON_ERROR); }
             $this->assertDatabaseCount('visitor_admission_inbox',10);$this->assertDatabaseCount('visitor_admissions',10);$this->assertDatabaseCount('visitor_identity_mappings',1);
             $this->assertSame(1,DB::table('visitor_admissions')->distinct()->count('submission_id'));
+            if (!is_dir(storage_path('logs'))) { mkdir(storage_path('logs'),0755,true); }
             file_put_contents(storage_path('logs/visitor-attendance-concurrency.json'),json_encode(['synthetic'=>true,'workers'=>2,'deliveries'=>20,'accepted_events'=>10,'unique_visitors'=>1,'workers_measured'=>$results],JSON_PRETTY_PRINT));
         } finally {
             foreach ($connections as $c) { fclose($c); } fclose($server);
