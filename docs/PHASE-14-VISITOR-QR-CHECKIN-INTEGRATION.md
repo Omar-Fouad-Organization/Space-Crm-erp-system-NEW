@@ -94,7 +94,7 @@ The first CI attempt at `6f4ecc422ba1d552428db51c4f312f2191c2599b` had 278 passe
 
 ## Staging and safe release prerequisites
 
-**No Phase 14 server write, migration, release switch or activation has been performed.** Current deployment/access configuration, private keys, backups and unrelated Horizon website are untouched. Later owner-authorized public website/ERP login access is preserved; old Basic-auth templates must not be reinstated. Private internal gateways and application authentication remain required.
+At the original code-verification freeze, no Phase 14 server write, migration or release switch had been performed. The owner subsequently explicitly authorized the internal deployment and additive migration, with isolated synthetic testing and external QR remaining disabled. The resulting deployment evidence is recorded below. Existing public website/ERP login access is preserved; old Basic-auth templates must not be reinstated. Private internal gateways and application authentication remain required.
 
 After separate schema/deployment approval: verify release and database identities, backup integrity and recovery target, then apply the additive schema **before** releasing application code. Previous application writes omit the nullable date/new tables and remain compatible. Build from the reviewed head, preserve the four existing ERP subpath patches and Website branding patch, keep APP_KEYs/storage/session identities separate and unchanged, switch only versioned application symlinks, and keep QR disabled. Do not run migration resets, seeders or a populated `down()` operation. Code rollback retains the additive schema and all accepted evidence; the migration refuses destructive rollback if attendance evidence exists. Removing an empty schema is an isolated/reviewed maintenance operation only.
 
@@ -104,9 +104,33 @@ Final status gates are separate:
 
 | Gate | Status |
 |---|---|
-| Application foundation | **Ready for review:** isolated regression, final GitHub CI and local synthetic browser acceptance passed |
+| Application foundation | **Internally deployed:** isolated regression, final code CI, fresh synthetic acceptance and deployed Chrome read-only checks passed |
 | Provider integrated | **Blocked:** unavailable Skywork application and no authenticated API/source contract |
-| Verified staging check-in | **Not performed:** no provider evidence, no Phase 14 schema/deployment approval |
+| Verified staging check-in | **Not performed:** no real provider evidence or QR activation approval; internal deployment/schema are separately authorized and completed |
 | Commercial admission ready | **No:** provider contract, event/privacy policy, activation/security/recovery/monitoring approvals outstanding |
 
 Approved offsite encrypted backup and independent recovery remain outstanding from Phase 12/13. Mail, real private-file scanning and commercial launch approvals are separate; none is activated by this work. Both Draft PRs must remain unmerged.
+
+## Owner-authorized internal deployment — 4 December 2026
+
+**Published:** `https://greenlife-expo.com/ERP/`, versioned release `/home/horizon/greenlife-releases/erp-fd50bcf-phase14`, source **`fd50bcf983534f1e170d636208eff8d07c221403`**. This source contains the tested application/test code at `7c53fb06554b565306bc96a156274fcee471e323` plus the previously verified documentation only. Website remains `/home/horizon/greenlife-releases/website-d05dc4b-phase13`, source `d05dc4b54f2fa3098a7f83f0a86252782c42347d`.
+
+Deployment verification:
+
+- **545** tracked canonical/effective source files verified. Exactly four existing ERP `/ERP/` substitutions retained, including the changed RegistrationWorkspace file without overwriting its new Attendance tab. Dependency lock graphs unchanged; server platform, TypeScript and `/ERP/` build passed. No Website source, build or schema change.
+- Fresh paired pre-migration encrypted backups created at `phase14-stage-20261204T032725Z/erp` and `phase14-stage-20261204T032726Z/website` under `/home/horizon/deploy-backups/`. Each contains three authenticated encrypted artifacts: SQL, private assets and private application configuration. Separate keys remain private. Ciphertext digests and authenticated decryption were checked before the migration.
+- **Only** `2026_12_04_000001_create_visitor_attendance_foundation` applied to verified `horizon_space12`. Previous migration rows retained; nullable indexed `visitor_visit_date` added with no legacy backfill. All four attendance tables remain **empty**. Website database and populated recovery databases were not migrated, reset, imported or seeded.
+- Initial before/after deployment comparison preserved the original columns/rows of **96** business tables exactly. Final post-browser verification preserved all business fields and original audit history. Narrow, verified runtime differences were the owner's `remember_token` rotation on normal logout and append-only successful CMS `overview` read audits (3 ERP and 3 Website at the 03:35 UTC check). Passwords, roles, other user fields and customer/commercial records were unchanged. A blanket table-hash comparison correctly detected those runtime differences; it was replaced for final verification with explicit field/action checks, not by rewriting data or deleting audits.
+- Fresh post-migration encrypted paired backups at `phase14-stage-post-20261204T032943Z/{erp,website}` include the new schema. Both authenticated decryption checks passed; final verification covered **100** business tables including four new empty ones. These checks validate backup authenticity/integrity and preservation; a fresh full restoration of these particular snapshots was **not** performed. Existing recovery databases and the earlier recovery evidence remain untouched; offsite/independent recovery remains outstanding.
+- Original private configuration, encryption keys, all private asset hashes, Website entry points, access-control files and Horizon access file preserved. Public HTTPS requests to Website, ERP and `horizonooh.com` each returned **200**. Anonymous attendance API returned **401**. Existing internal gateway restrictions and authentication remain in place.
+- The three existing `stage12-heartbeat`, `stage12-intake`, `stage12-portal` processes were paused around the snapshot/migration/switch and restarted successfully. No QR sync worker, external notification or new transport was activated.
+
+**Fresh isolated acceptance:** **27 tests / 223 assertions passed** (130.97 s) on disposable loopback MySQL databases using synthetic records and independent test application keys. Includes real Website registration/outbox/signed ERP delivery/replay/withdrawal and the admission foundation/concurrency/permission cases. Downloaded the actual server-built frontend artifact and exercised it against these isolated HTTP services: **7 Chrome checks passed**, including CSV response and mobile layout. No synthetic records were inserted into operational databases.
+
+**Deployed browser acceptance:** **7 checks passed** with TLS validation, one normal staff login after offline password verification, original visitor workspace, new Attendance tab, real `/ERP/` scoped report, NULL/unavailable verified metrics, disabled check-in filter, exception read, mobile layout and normal logout. Browser mutations were limited to login/logout; no failed-login retries or business writes. No operational attendance or QR event was fabricated.
+
+**Rollback:** the complete prior `erp-3be532a-phase13` application, old hashed assets and exact previous ERP entry points are retained. Fallback entry hashes verified; application rollback can restore the prior entry points while retaining the additive schema and all records. No destructive schema rollback or live rollback rehearsal was performed. Pre-cutover guards stopped Windows archive line-ending differences and a backup-manifest naming mismatch; these tooling issues were corrected before the migration/release switch, with the old release and workers retained/restored during those stops.
+
+Private evidence: `p14-stage-schema-result.json`, `p14-stage-backup-preservation-result.json`, `p14-stage-post-browser-preservation.json`, `p14-stage-post-backup-preservation.json`, paired backup manifests, effective source manifest and fallback entries under the existing private release tree. Credentials, backup keys, SQL contents and visitor profiles are not part of this repository/report.
+
+**External QR remains disabled** (`config('visitor_attendance.enabled') === false`; production source unavailable). Internal attendance reporting is deployed; genuine provider verification, synchronization and commercial admission are not. Both PRs remain Draft/unmerged. This documentation-only follow-up does not change the deployed application code or rerun complete CI.
