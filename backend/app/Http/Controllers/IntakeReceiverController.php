@@ -49,7 +49,7 @@ class IntakeReceiverController extends Controller
                     'source_hash'=>$v['source_hash'],'name'=>$payload['name'],'email'=>mb_strtolower(trim($payload['email'])),
                     'phone'=>IntakePayload::phone($payload),'company'=>$payload['company']??null,'country'=>$payload['country'],
                     'language'=>$payload['language'],'interests'=>json_encode($payload['interests']??[]),'submitted_at'=>\Carbon\Carbon::parse($v['submitted_at']),
-                    'status'=>$status,'visitor_registration_version'=>$v['visitor_registration_version']??null,'withdrawn_at'=>$v['event']==='withdrawn'?now():null,'created_at'=>now(),'updated_at'=>now()]);
+                    'status'=>$status,'visitor_visit_date'=>$v['type']==='visitor'?($payload['visit_date']??null):null,'visitor_registration_version'=>$v['visitor_registration_version']??null,'withdrawn_at'=>$v['event']==='withdrawn'?now():null,'created_at'=>now(),'updated_at'=>now()]);
                 DB::table('intake_history')->insert(['submission_id'=>$id,'action'=>$v['event']==='withdrawn'?'public_withdrawal':'received','to_status'=>$status,'created_at'=>now()]);
                 $policy=app(\App\Services\PermissionPolicy::class);
                 foreach(\App\Models\User::where('status','active')->get() as $staff) {

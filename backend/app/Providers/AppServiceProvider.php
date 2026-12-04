@@ -12,6 +12,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(\App\Services\PermissionPolicy::class);
+        $this->app->bind(\App\Services\VisitorAdmissionSource::class, \App\Services\UnavailableVisitorAdmissionSource::class);
     }
 
     /**

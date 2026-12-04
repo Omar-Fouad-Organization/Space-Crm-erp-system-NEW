@@ -42,6 +42,7 @@ class RegistrationIntakeTest extends TestCase
     {
         foreach(['exhibitor','sponsor','speaker','general','media','partnership','buyer','visitor'] as $type){$e=$this->envelope($type);$this->service('accept',$e)->assertOk()->assertJsonPath('accepted',true);}
         $this->assertDatabaseCount('intake_submissions',8);$this->assertDatabaseCount('intake_inbox',8);
+        $this->assertDatabaseCount('visitor_admissions',0);
         foreach(['clients','deals','booths','payments','commissions','buyer_organizations'] as $table){$this->assertDatabaseCount($table,0);}
         $this->assertDatabaseHas('intake_submissions',['type'=>'buyer','status'=>'submitted','country'=>'Japan','email'=>'buyer@example.test','phone'=>'+819012345678']);
         $this->assertStringNotContainsString('Synthetic International',DB::table('intake_submissions')->first()->original_payload);

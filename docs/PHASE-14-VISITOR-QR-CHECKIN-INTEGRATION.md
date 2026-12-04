@@ -1,0 +1,95 @@
+# Phase 14 — visitor admission foundation
+
+## Scope and focused gap review (4 December 2026)
+
+**Verified:** Website source remains `d05dc4b54f2fa3098a7f83f0a86252782c42347d`; ERP starting point is `3be532a427238e2ab1e6e083dbeb0b6da6e8c968`. PRs #4 and #6 are open Drafts. This work does not modify Website source, business records, infrastructure, QR issuance, B2B meeting lifecycle or financial calculations.
+
+| Existing code | Authority / gap |
+|---|---|
+| Website `backend/app/Http/Controllers/PublicRegistrationController.php`, `backend/app/Services/SubmissionOutbox.php`, `backend/app/Services/IntakeTransport.php` | Original UUID, consent, receipt, withdrawal and durable signed delivery already exist. Accepted registration explicitly promises no email or QR ticket. No replacement required. |
+| Website `src/pages/PremiumVisitors.tsx`, both `backend/config/intake-contract.json` files | Existing bilingual public design and approved date controls remain authoritative. Contract remains unchanged. |
+| ERP `backend/app/Http/Controllers/IntakeReceiverController.php` | Integer `intake_submissions.id` maps the Website UUID through unique `(site, source_id)` and exhibition. Version-1 visitors become registered; legacy submitted/confirmed rows are not trusted admissions. No entry is implied. |
+| ERP `backend/app/Http/Controllers/IntakeController.php`, `backend/app/Services/IntakeAccess.php` | Existing cancellation, duplicate/withdrawal and module/event/record scope are reused. |
+| ERP `src/pages/RegistrationWorkspace.tsx`, `src/pages/RegistrationControls.tsx` | Existing visitor workspace and date/timezone controls are reused. Attendance was missing; it is added inside the existing workspace, without a sidebar destination or registration form redesign. |
+| ERP `src/b2b/OnsiteOperations.tsx`, `backend/app/Services/B2BOperations.php` | Staff-recorded meeting attendance is a separate fact. Venue evidence never starts/completes meetings, approves hosted buyers or grants benefits. |
+| `docs/PHASE-4-REGISTRATIONS-INTEGRATION.md`, `docs/PHASE-7-HOSTED-BUYER-ONSITE-OPERATIONS.md`, `docs/PHASE-8-FUNCTIONAL-GAP-CLOSURE.md` | Existing registration authority and absence of approved QR integration are consistent with the inspected code. Later automatic visitor registration rules supersede earlier manual-confirmation examples. |
+
+## External discovery: blocked provider integration
+
+**Verified public observation:** the supplied `https://2s5qasese8.skywork.website/` redirected in Chrome to `https://skywork.ai/website-not-found` (HTTP 200 on the destination, title Skywork, button “Go to Skywork”). This is not a working registration application or proof of an API. An initial restricted-network DNS failure was followed by this successful network-enabled read-only check. No forms were submitted, identities created, endpoints guessed or credentials attempted.
+
+**User-supplied:** the separately developed Skywork application has no currently supplied repository or documented API. No independent QR repository was found among the four connected organization repositories.
+
+**Requires external verification:** registration, QR generation, scanner authentication, revocation, check-in storage, replay/re-entry/exit semantics and all external API capabilities. None are represented as implemented or integrated.
+
+Required handover before an adapter can be reviewed:
+
+1. Authorized working application/deployment or source access, owner and provider test environment.
+2. Documented authenticated registration/event identifiers and an authoritative binding to ERP exhibition + Website site/UUID; no email/phone matching.
+3. QR issuance/expiry/revocation ownership, verification endpoint or signed event proof, scanner/device provenance and event audience.
+4. Actual supported delivery mechanism (webhook, polling or approved API batch), URLs, TLS requirements, credentials, purpose-separated signature/authentication scheme, signed body/target/timestamp/nonce rules, key rotation and replay window.
+5. Source event uniqueness, retries, acknowledgement, outages, rate limits, timestamp precision/timezone, cancellation/late-event rules, legitimate re-entry versus repeated scan, and whether exits exist.
+6. Privacy/retention policy, reconciliation authority, authorized synthetic credentials/events and activation approval.
+
+There is no speculative Skywork adapter, public provider ingestion route, QR generator, scanner application or external synchronization job.
+
+## Implemented internal model and boundary
+
+Additive migration: `backend/database/migrations/2026_12_04_000001_create_visitor_attendance_foundation.php`.
+
+- Existing `intake_submissions.visitor_visit_date` is a nullable indexed derivative of accepted Website payload `visit_date`, populated only on a new accept. Existing UUID and integer identities remain unchanged. No legacy backfill or invented dates. A NULL date requires reviewed provenance before admission can be accepted.
+- `visitor_admission_inbox`: durable encrypted normalized evidence, event/source/event-ID uniqueness, immutable payload hash, received time, bounded processing attempts/lease/backoff and explicit pending/exception/processed/dismissed classification.
+- `visitor_identity_mappings`: existing registration FK + event/site/Website UUID and encrypted external identity; event/source-keyed HMAC lookup prevents plaintext identity indexing. APP_KEY must remain stable; any approved encryption-key rotation must include lookup re-indexing. No cross-database FK or duplicate visitor table.
+- `visitor_admissions`: append-only accepted evidence with unique inbox FK, registration/mapping/event relationship, entry/exit action, raw provider timestamp, UTC occurrence, original server receipt, exhibition-local day/timezone, method/proof hash and encrypted optional device reference. Source events with different IDs can be legitimate re-entry only if the future adapter verifies provider semantics.
+- `visitor_admission_reviews`: append-only actor/reason/time/from/to decisions. Retry/dismiss never edits source evidence or marks a person present. Unmatched identity correction requires authoritative provider evidence; staff cannot supply a replacement UUID or invent verification.
+
+`VisitorAdmissionSource` is an **internal interface**, not an external wire contract. `UnavailableVisitorAdmissionSource` is the only production binding. The `VisitorAttendance` service authenticates and bounds delivery before durable acceptance; only subsequent authoritative verification can create a business effect. Runtime network verification occurs outside database locks. Per-inbox and per-registration locks, unique constraints and ownership checks serialize collisions without locking every exhibition for each arrival. Retry leases expire after five minutes; transient failure backs off, with at most five attempts before reconciliation. No worker is scheduled or activated in this phase.
+
+`VISITOR_QR_CHECKIN_ENABLED=false` by default. Changing it alone cannot enable admissions: the unavailable production source still rejects ingestion. Ordinary public registration remains independent of this flag. Disabling synchronization preserves accepted evidence.
+
+Admission requires exact event/site/Website UUID, current version-1 registered visitor, nonhistorical/nonredacted state, approved event day/timezone, matching approved registration visit date, occurrence after registration, and independently verified source proof. Cancelled/withdrawn/duplicate/legacy rows cannot acquire a new accepted entry. Earlier accepted evidence remains after cancellation. Ambiguous late evidence, changed dates, unmatched identities, ownership conflict and invalid proof remain exceptions; this conservative policy does not guess historical eligibility. Multi-day credentials and offline scanning require a reviewed real provider policy.
+
+## Reporting, scope and privacy
+
+`VisitorAttendanceController` reuses staff session/CSRF protection and `IntakeAccess` plus `PermissionPolicy`. New explicit permissions are `visitors.attendance.view`, `.reconcile`, `.export`, default Super Admin only; dependent grants require `visitors.view`, and export/reconcile also require attendance view. Exhibition and assigned-record scope apply server-side. Unmatched-event reconciliation additionally requires unrestricted record scope because an unknown visitor cannot be assigned safely. No financial grants are added.
+
+Staff routes are under `/api/intake/attendance`; history, exception reads, audited reviews and export are bounded. Pages have 30 records, page input is bounded, and CSV rejects scopes exceeding 2,000 records. Lists/export omit contact details, original payload, device references, encrypted evidence and QR secrets. History is read-only; redacted visitors are excluded. The frontend export honors `import.meta.env.BASE_URL` for `/ERP/` hosting.
+
+- **Registered:** current version-1, nonhistorical registered visitors in the selected permitted scope.
+- **Verified visitors:** distinct registrations with accepted entry evidence in the selected exhibition/day/source, retaining historical entries after cancellation.
+- **Entry events:** accepted entries, including verified distinct re-entries; exits and duplicate deliveries do not increase this count.
+- **Not yet checked in:** current eligible registrations without accepted evidence in the selected period, only when a verified source is available. This is not proof of physical absence or completeness during delivery delays.
+- **Daily versus event:** daily distinct visitors are never summed and labeled event-wide uniques. Provider occurrence controls local-day assignment; receipt time never substitutes for arrival time.
+
+Without a verified source, verified metrics are **NULL/unavailable**, not fabricated zero; checked/not-checked filtering is rejected. Existing historical evidence may still be inspected with explicit historical labels. Registration remains usable. Exception state and bounded retries are inspectable by authorized organizers; no attendance is publicly exposed.
+
+Private evidence follows the registration operational purpose. No extra demographic analytics or trackers are added. There is deliberately no automatic operational deletion or PII backfill. Approved retention/legal-hold rules must cover encrypted inbox/identity/device evidence, linked registration redaction, audit retention and pseudonymized historical aggregates before activation. Existing retention tooling remains unchanged. No reusable QR credential or provider key belongs in this schema, browser or logs.
+
+## Validation evidence
+
+All new provider identities/evidence are explicitly synthetic test doubles, not Skywork verification or physical attendance. Tests run on guarded loopback `space_crm_test` and `green_life_expo_test` only, with independent application keys and no operational environment files. Suites are sequential within the same disposable database.
+
+Initial focused service tests: **10 passed / 74 assertions**. Existing frontend preservation suite: **43 passed**, navigation **38**, TypeScript and `/ERP/` build passed. Existing large-bundle/dynamic-import build notices remain; dependencies were not changed.
+
+Independent two-worker collision measurement: **20 deliveries → 10 accepted events → 1 unique visitor**, one mapping; workers measured approximately **0.0913 s / 0.0918 s** after their synchronization barrier. This is a small synthetic correctness measurement, not an operational throughput or concurrency capacity claim.
+
+New coverage includes durable registration delivery without attendance, idempotency and altered-message conflict, re-entry/exit counting, wrong event/site/UUID/date/legacy state, cancellation history, outage/backoff, invalid proof, out-of-order Cairo dates, mapping conflicts, scoped reads/export/reconciliation, and unchanged populated commercial/B2B fixtures. Paired HTTP registration tests use real session/CSRF, signed transport, durable outbox, receipt/withdrawal and no QR source. Optional local browser acceptance exercises the built ERP against those actual synthetic HTTP services; CI does not claim an optional browser run.
+
+Final isolated regression, browser results and exact CI delivery identity will be recorded after completion; no Phase 13 baseline is substituted for a Phase 14 result.
+
+## Staging and safe release prerequisites
+
+**No Phase 14 server write, migration, release switch or activation has been performed.** Current deployment/access configuration, private keys, backups and unrelated Horizon website are untouched. Later owner-authorized public website/ERP login access is preserved; old Basic-auth templates must not be reinstated. Private internal gateways and application authentication remain required.
+
+After separate schema/deployment approval: verify release and database identities, backup integrity and recovery target, then apply the additive schema **before** releasing application code. Previous application writes omit the nullable date/new tables and remain compatible. Build from the reviewed head, preserve the four existing ERP subpath patches and Website branding patch, keep APP_KEYs/storage/session identities separate and unchanged, switch only versioned application symlinks, and keep QR disabled. Do not run migration resets, seeders or a populated `down()` operation. Code rollback retains the additive schema and all accepted evidence; the migration refuses destructive rollback if attendance evidence exists. Removing an empty schema is an isolated/reviewed maintenance operation only.
+
+Final status gates are separate:
+
+| Gate | Status |
+|---|---|
+| Application foundation | Implemented; final verification in progress |
+| Provider integrated | **Blocked:** unavailable Skywork application and no authenticated API/source contract |
+| Verified staging check-in | **Not performed:** no provider evidence, no Phase 14 schema/deployment approval |
+| Commercial admission ready | **No:** provider contract, event/privacy policy, activation/security/recovery/monitoring approvals outstanding |
+
+Approved offsite encrypted backup and independent recovery remain outstanding from Phase 12/13. Mail, real private-file scanning and commercial launch approvals are separate; none is activated by this work. Both Draft PRs must remain unmerged.

@@ -42,6 +42,10 @@ class PermissionPolicy
         $reason = $overridden ? ($allowed ? 'Individual grant.' : 'Explicit individual denial.') : ($allowed ? 'Inherited from organizational role.' : 'Not included in organizational role.');
         if ($allowed && $this->enabled()) {
             $dependencies = [];
+            if (str_starts_with($permission,'visitors.attendance.')) {
+                $dependencies[] = 'visitors.view';
+                if ($permission !== 'visitors.attendance.view') { $dependencies[] = 'visitors.attendance.view'; }
+            }
             if (($entry['feature'] ?? null) === 'b2b' && $permission !== 'b2b.view') {
                 $dependencies[] = 'b2b.view';
                 if (str_starts_with($permission,'b2b.matches.') || str_starts_with($permission,'b2b.meetings.') || str_starts_with($permission,'b2b.results.')) $dependencies[]='b2b.buyers.view';

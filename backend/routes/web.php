@@ -91,6 +91,12 @@ Route::prefix('api/b2b')->middleware([CrmAuthenticated::class,'throttle:120,1,b2
 
 // Dedicated controller enforces module + action + exhibition + record scope.
 Route::prefix('api/intake')->middleware([CrmAuthenticated::class,'throttle:120,1,intake-staff'])->group(function(){
+    $attendance=\App\Http\Controllers\VisitorAttendanceController::class;
+    Route::get('attendance',[$attendance,'index']);
+    Route::get('attendance/exceptions',[$attendance,'exceptions']);
+    Route::post('attendance/export',[$attendance,'export'])->middleware('throttle:5,1,attendance-export');
+    Route::get('attendance/visitors/{id}',[$attendance,'history'])->whereNumber('id');
+    Route::post('attendance/reviews/{id}',[$attendance,'review'])->whereNumber('id');
     $c=\App\Http\Controllers\IntakeController::class;
     Route::get('submissions',[$c,'index']);Route::get('submissions/{id}',[$c,'show'])->whereNumber('id');
     Route::get('submissions/{id}/staff',[$c,'staff'])->whereNumber('id');Route::post('submissions/{id}',[$c,'update'])->whereNumber('id');
