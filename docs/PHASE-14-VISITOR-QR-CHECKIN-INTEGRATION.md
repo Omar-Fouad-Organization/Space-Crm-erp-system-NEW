@@ -75,7 +75,22 @@ Independent two-worker collision measurement: **20 deliveries → 10 accepted ev
 
 New coverage includes durable registration delivery without attendance, idempotency and altered-message conflict, re-entry/exit counting, wrong event/site/UUID/date/legacy state, cancellation history, outage/backoff, invalid proof, out-of-order Cairo dates, mapping conflicts, scoped reads/export/reconciliation, and unchanged populated commercial/B2B fixtures. Paired HTTP registration tests use real session/CSRF, signed transport, durable outbox, receipt/withdrawal and no QR source. Optional local browser acceptance exercises the built ERP against those actual synthetic HTTP services; CI does not claim an optional browser run.
 
-Final isolated regression, browser results and exact CI delivery identity will be recorded after completion; no Phase 13 baseline is substituted for a Phase 14 result.
+Final delivered application/test commit: **`7c53fb06554b565306bc96a156274fcee471e323`**. Website companion remains **`d05dc4b54f2fa3098a7f83f0a86252782c42347d`**, with no Website source changes or unnecessary independent full Website rerun.
+
+| Final verification | Actual result |
+|---|---|
+| Local isolated complete Laravel regression | **279 passed / 3,463 assertions**, 956.75 s; delivered application sources, real paired Website HTTP and optional Chrome acceptance |
+| GitHub push CI [47255376874](https://github.com/Omar-Fouad-Organization/Space-Crm-erp-system-NEW/actions/runs/47255376874) | **Success**, exact code/test commit above; **279 passed / 3,461 assertions**, 195.97 s |
+| GitHub PR CI [47255384851](https://github.com/Omar-Fouad-Organization/Space-Crm-erp-system-NEW/actions/runs/47255384851) | **Success**, same exact code/test commit |
+| Final frontend, local and GitHub | **43 passed**, **38** navigation checks, TypeScript and build passed |
+| Dependency checks on final GitHub code/test commit | Full/runtime JavaScript audits: **0 vulnerabilities**; locked PHP audit: **no security advisories** |
+| Local Chrome using actual synthetic HTTP services | **7 checks passed**: normal staff login/dashboard; original visitor workspace; scoped real report with unavailable verified metrics; evidence dialog; exceptions; CSV response through `/ERP/`; mobile without horizontal document overflow |
+| Previous application compatibility | All three compatibility cases passed, including exact pre-Phase-14 **`3be532a427238e2ab1e6e083dbeb0b6da6e8c968`**, against the expanded schema |
+| Focused local rerun of corrected concurrency test | **1 passed / 11 assertions**, 24.03 s; no complete local regression repeated for the test-artifact correction |
+
+The local suite's two additional assertions are its optional browser acceptance; GitHub does not claim that browser run. Native Chrome download events are not asserted: the actual authenticated CSV response, attachment filename and unavailable-source marker are checked. Local browser evidence contains synthetic records only.
+
+The first CI attempt at `6f4ecc422ba1d552428db51c4f312f2191c2599b` had 278 passes and one test-artifact error: the optional `storage/logs` directory did not exist when writing concurrency measurements. The final commit adds directory creation in that test only. No application code changed between these two commits. The full local suite used the identical delivered application sources; the artifact-directory correction is independently covered by the final complete GitHub suites and a focused local rerun. This report's subsequent documentation-only commit does not rerun complete CI (`[skip ci]`); the tested code/test identity remains the exact hash above.
 
 ## Staging and safe release prerequisites
 
@@ -83,11 +98,13 @@ Final isolated regression, browser results and exact CI delivery identity will b
 
 After separate schema/deployment approval: verify release and database identities, backup integrity and recovery target, then apply the additive schema **before** releasing application code. Previous application writes omit the nullable date/new tables and remain compatible. Build from the reviewed head, preserve the four existing ERP subpath patches and Website branding patch, keep APP_KEYs/storage/session identities separate and unchanged, switch only versioned application symlinks, and keep QR disabled. Do not run migration resets, seeders or a populated `down()` operation. Code rollback retains the additive schema and all accepted evidence; the migration refuses destructive rollback if attendance evidence exists. Removing an empty schema is an isolated/reviewed maintenance operation only.
 
+Registrations accepted by the previous receiver retain a NULL indexed visit-date derivative. Before any future admission activation, drain the preceding receiver/worker version and separately approve a scoped, audited backfill from the original encrypted payload and source hash, with approved event date/timezone validation and before/after counts. Do not infer missing dates or change registration status, consent or business records. No such backfill is performed by this phase.
+
 Final status gates are separate:
 
 | Gate | Status |
 |---|---|
-| Application foundation | Implemented; final verification in progress |
+| Application foundation | **Ready for review:** isolated regression, final GitHub CI and local synthetic browser acceptance passed |
 | Provider integrated | **Blocked:** unavailable Skywork application and no authenticated API/source contract |
 | Verified staging check-in | **Not performed:** no provider evidence, no Phase 14 schema/deployment approval |
 | Commercial admission ready | **No:** provider contract, event/privacy policy, activation/security/recovery/monitoring approvals outstanding |
