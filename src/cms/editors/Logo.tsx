@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Upload, Image as ImageIcon, Check } from "lucide-react";
 
 const AdminLogo = () => {
-  const api=useCmsClient(); const {confirmDelete}=useCmsEditor(); const {can:canPermission}=useAuth();
+  const api=useCmsClient(); const {can}=useCmsEditor(); const {can:canPermission}=useAuth();
   const [logoUrl, setLogoUrl] = useState("");
   const [faviconUrl, setFaviconUrl] = useState("");
   const [loading, setLoading] = useState(true);
@@ -23,168 +23,75 @@ const AdminLogo = () => {
     loadLogos();
   }, []);
 
-  const loadLogos = async () => {
-    const { data } = await api
-      .from("site_settings")
-      .select("setting_key, setting_value")
-      .in("setting_key", ["logo_url", "favicon_url"]);
+  const [existingKeys, setExistingKeys] = useState<string[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [logoStage, setLogoStage] = useState('');
+  const [faviconStage, setFaviconStage] = useState('');
+  const canReplace = (key: string) => !loadError && canPermission('media.upload') && can('publish') && can(existingKeys.includes(key) ? 'edit' : 'create');
 
-    if (data) {
-      setLogoUrl(data.find((item) => item.setting_key === "logo_url")?.setting_value || "");
-      setFaviconUrl(data.find((item) => item.setting_key === "favicon_url")?.setting_value || "");
+  const loadLogos = async () => {
+    const { data, error } = await api.from('site_settings').select('*').in('setting_key', ['logo_url', 'favicon_url']);
+    if (error) {
+      setLoadError(error.message);
+      toast({title:'Could not load branding',description:error.message,variant:'destructive'});
+    } else {
+      setExistingKeys((data || []).map(item => item.setting_key));
+      setLogoUrl(data?.find(item => item.setting_key === 'logo_url')?.setting_value || '');
+      setFaviconUrl(data?.find(item => item.setting_key === 'favicon_url')?.setting_value || '');
+      setLoadError('');
     }
     setLoading(false);
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const verifyPublicImage = (url: string) => new Promise<void>((resolve,reject) => {
+    const image = new Image();
+    const done = (error?: Error) => { clearTimeout(timer); image.onload=null; image.onerror=null; error ? reject(error) : resolve(); };
+    const timer = setTimeout(() => done(new Error('The uploaded image could not be confirmed at its public URL. No branding setting was saved.')),10000);
+    image.onload = () => image.naturalWidth > 0 ? done() : done(new Error('The uploaded image could not be decoded.'));
+    image.onerror = () => done(new Error('The image was uploaded but its public URL could not be loaded. No branding setting was saved.'));
+    image.src = url;
+  });
+
+  const uploadBrandAsset = async (e: React.ChangeEvent<HTMLInputElement>, key: 'logo_url'|'favicon_url') => {
+    const input = e.target, file = input.files?.[0];
     if (!file) return;
-
-    // Validate file type
-    if (!["image/jpeg","image/png","image/webp","image/gif","image/x-icon","image/vnd.microsoft.icon"].includes(file.type)) {
-      toast({
-        title: "Error",
-        description: "Please upload an image file",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      toast({
-        title: "Error",
-        description: "File size must be less than 5MB",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setUploadingLogo(true);
-
+    const favicon = key === 'favicon_url', title = favicon ? 'Favicon' : 'Logo';
+    const setBusy = favicon ? setUploadingFavicon : setUploadingLogo;
+    const setStage = favicon ? setFaviconStage : setLogoStage;
+    let uploaded = false, saveStarted = false;
     try {
-      // Upload to Laravel storage
-      const fileExt = file.name.split(".").pop();
-      const fileName = `logo-${Date.now()}.${fileExt}`;
-      const filePath = `${fileName}`;
-
-      const { error: uploadError } = await api.storage
-        .from("premium_logos")
-        .upload(filePath, file, {
-          cacheControl: "3600",
-          upsert: true,
-        });
-
-      if (uploadError) throw uploadError;
-
-      // Get public URL
-      const { data: urlData } = api.storage
-        .from("premium_logos")
-        .getPublicUrl(filePath);
-
-      const publicUrl = urlData.publicUrl;
-
-      const { error: updateError } = await api.from("site_settings").upsert({
-        setting_key: "logo_url", setting_value: publicUrl, category: "branding", setting_type: "image",
-      }, { onConflict: "setting_key" });
-
-      if (updateError) {
-        console.error("Update error:", updateError);
-        throw updateError;
-      }
-
-      setLogoUrl(publicUrl);
-      toast({
-        title: "Success",
-        description: "Logo uploaded successfully",
-      });
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to upload logo",
-        variant: "destructive",
-      });
+      if (!canReplace(key)) throw new Error('Replacing this asset requires media upload, branding editing and publication permissions.');
+      if (!['image/jpeg','image/png','image/webp','image/gif','image/x-icon','image/vnd.microsoft.icon'].includes(file.type)) throw new Error('Use PNG, JPG, WebP, GIF or ICO. SVG and executable files are not supported.');
+      if (file.size > (favicon ? 1 : 5) * 1024 * 1024) throw new Error(`${title} must be smaller than ${favicon ? 1 : 5} MB.`);
+      setBusy(true); setStage('Uploading…');
+      const path = `${key}-${Date.now()}.${file.name.split('.').pop()}`;
+      const result = await api.storage.from('premium_logos').upload(path,file);
+      if (result.error) throw result.error;
+      uploaded = true;
+      const publicUrl = api.storage.from('premium_logos').getPublicUrl(path).data.publicUrl;
+      setStage('Checking image…');
+      await verifyPublicImage(publicUrl);
+      setStage('Saving…');
+      saveStarted = true;
+      const saved = await api.from('site_settings').upsert({setting_key:key,setting_value:publicUrl,...(!existingKeys.includes(key) ? {category:'branding',setting_type:'image'} : {})},{onConflict:'setting_key'});
+      if (saved.error) throw saved.error;
+      setStage('Confirming…');
+      const confirmed = await api.from('site_settings').select('*').eq('setting_key',key).single();
+      if (confirmed.error) throw confirmed.error;
+      if (confirmed.data?.setting_value !== publicUrl) throw new Error('The saved branding value could not be confirmed. Reload the editor before another change.');
+      if (favicon) setFaviconUrl(confirmed.data.setting_value); else setLogoUrl(confirmed.data.setting_value);
+      setExistingKeys(keys => keys.includes(key) ? keys : [...keys,key]);
+      toast({title:'Saved',description:`${title} uploaded, publicly readable and confirmed in the CMS. Refresh the public website to see the change.`});
+    } catch (error: unknown) {
+      if (saveStarted) setLoadError('The branding save could not be confirmed. Reload to read its current value');
+      const message = (error as {message?:string}).message || `Failed to save ${title.toLowerCase()}.`;
+      toast({title:`${title} not confirmed`,description:(uploaded ? 'Image upload succeeded; the branding update was not confirmed. ' : '')+message,variant:'destructive'});
     } finally {
-      setUploadingLogo(false);
+      setBusy(false); setStage(''); input.value='';
     }
   };
-
-  const handleFaviconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Validate file type
-    if (!["image/jpeg","image/png","image/webp","image/gif","image/x-icon","image/vnd.microsoft.icon"].includes(file.type)) {
-      toast({
-        title: "Error",
-        description: "Please upload an image file",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Validate file size (max 1MB for favicon)
-    if (file.size > 1 * 1024 * 1024) {
-      toast({
-        title: "Error",
-        description: "Favicon size must be less than 1MB",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setUploadingFavicon(true);
-
-    try {
-      // Upload to Laravel storage
-      const fileExt = file.name.split(".").pop();
-      const fileName = `favicon-${Date.now()}.${fileExt}`;
-      const filePath = `${fileName}`;
-
-      const { error: uploadError } = await api.storage
-        .from("premium_logos")
-        .upload(filePath, file, {
-          cacheControl: "3600",
-          upsert: true,
-        });
-
-      if (uploadError) throw uploadError;
-
-      // Get public URL
-      const { data: urlData } = api.storage
-        .from("premium_logos")
-        .getPublicUrl(filePath);
-
-      const publicUrl = urlData.publicUrl;
-
-      const { error: updateError } = await api.from("site_settings").upsert({
-        setting_key: "favicon_url", setting_value: publicUrl, category: "branding", setting_type: "image",
-      }, { onConflict: "setting_key" });
-
-      if (updateError) {
-        console.error("Update error:", updateError);
-        throw updateError;
-      }
-
-      setFaviconUrl(publicUrl);
-
-      // Update favicon in document
-
-      toast({
-        title: "Success",
-        description: "Favicon uploaded successfully",
-      });
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to upload favicon",
-        variant: "destructive",
-      });
-    } finally {
-      setUploadingFavicon(false);
-    }
-  };
-
+  const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => uploadBrandAsset(event,'logo_url');
+  const handleFaviconUpload = (event: React.ChangeEvent<HTMLInputElement>) => uploadBrandAsset(event,'favicon_url');
 
 
   if (loading) {
@@ -207,6 +114,7 @@ const AdminLogo = () => {
           </p>
         </div>
 
+        {loadError && <p role="alert" className="text-destructive">{loadError}. Reload the editor before changing branding.</p>}
         {/* Main Logo Upload */}
         <Card>
           <CardHeader>
@@ -228,19 +136,19 @@ const AdminLogo = () => {
                   id="logo-upload"
                   accept="image/*"
                   onChange={handleLogoUpload}
-                  className="hidden" disabled={!canPermission('media.upload')}
+                  className="hidden" disabled={!canReplace('logo_url')||uploadingLogo}
                 />
                 <Button
                   onClick={() => document.getElementById("logo-upload")?.click()}
-                  disabled={uploadingLogo} cmsAction="upload"
+                  disabled={uploadingLogo||!canReplace('logo_url')} cmsAction="upload"
                 >
                   <Upload className="h-4 w-4 mr-2" />
-                  {uploadingLogo ? "Uploading..." : "Upload Logo"}
+                  {uploadingLogo ? logoStage : "Upload Logo"}
                 </Button>
                 {logoUrl && (
                   <div className="flex items-center gap-2 text-sm text-green-600">
                     <Check className="h-4 w-4" />
-                    Logo uploaded
+                    Saved logo
                   </div>
                 )}
               </div>
@@ -253,14 +161,14 @@ const AdminLogo = () => {
                     <img
                       src={logoUrl}
                       alt="Logo Preview"
-                      className="h-16 w-auto"
+                      className="h-16 w-auto object-contain max-w-full"
                     />
                   </div>
                   <div className="p-6 bg-gray-900 rounded-lg">
                     <img
                       src={logoUrl}
                       alt="Logo Preview on Dark"
-                      className="h-16 w-auto brightness-0 invert"
+                      className="h-16 w-auto object-contain max-w-full"
                     />
                   </div>
                 </div>
@@ -290,19 +198,19 @@ const AdminLogo = () => {
                   id="favicon-upload"
                   accept="image/*"
                   onChange={handleFaviconUpload}
-                  className="hidden" disabled={!canPermission('media.upload')}
+                  className="hidden" disabled={!canReplace('favicon_url')||uploadingFavicon}
                 />
                 <Button
                   onClick={() => document.getElementById("favicon-upload")?.click()}
-                  disabled={uploadingFavicon} cmsAction="upload"
+                  disabled={uploadingFavicon||!canReplace('favicon_url')} cmsAction="upload"
                 >
                   <Upload className="h-4 w-4 mr-2" />
-                  {uploadingFavicon ? "Uploading..." : "Upload Favicon"}
+                  {uploadingFavicon ? faviconStage : "Upload Favicon"}
                 </Button>
                 {faviconUrl && (
                   <div className="flex items-center gap-2 text-sm text-green-600">
                     <Check className="h-4 w-4" />
-                    Favicon uploaded
+                    Saved favicon
                   </div>
                 )}
               </div>
@@ -316,14 +224,14 @@ const AdminLogo = () => {
                       <img
                         src={faviconUrl}
                         alt="Favicon Preview"
-                        className="h-8 w-8"
+                        className="h-8 w-8 object-contain"
                       />
                     </div>
                     <div className="p-4 bg-gray-900 rounded-lg">
                       <img
                         src={faviconUrl}
                         alt="Favicon Preview on Dark"
-                        className="h-8 w-8"
+                        className="h-8 w-8 object-contain"
                       />
                     </div>
                     <div className="text-sm text-muted-foreground">

@@ -104,14 +104,14 @@ export function createCmsClient(transport:CmsTransport,site:CmsSite,section:stri
           onEvent({kind:'finish',operation,request_id,success:true});return {data:this.one?previous.display:[previous.display],error:null};
         }
         const result=await transport(`${base}/resources/${resource}`,'POST',{operation,filters:this.filters,records,expected_version:previous?.raw._version||null});
-        if(!Array.isArray(result.data))throw new Error('The CMS returned an invalid save response. Reload before retrying.');
+        if(!Array.isArray(result.data)||(operation!=='delete'&&(result.data.length!==1||typeof result.data[0]?.id!=='string'||!result.data[0].id||!/^[a-f0-9]{64}$/i.test(result.data[0]._version||''))))throw new Error('The CMS did not confirm a saved record and version. Reload before retrying.');
         const rows=result.data.map(row=>remember(resource,row));
         if(operation==='delete'&&previous)cache.get(resource)?.delete(previous.raw.id);
         onEvent({kind:'finish',operation,request_id,success:true});
         return {data:this.one?rows[0]||null:rows,error:null};
       }catch(error){
         const result=failure(error);
-        if(operation!=='list'&&[409,500,502,503].includes(result.error?.status||0))requiresReload=true;
+        if(operation!=='list'&&(!result.error?.status||[408,409,412].includes(result.error.status)||result.error.status>=500))requiresReload=true;
         onEvent({kind:'finish',operation,request_id,error:result.error!.message,success:false});
         return result;
       }
@@ -137,10 +137,10 @@ export function createCmsClient(transport:CmsTransport,site:CmsSite,section:stri
           if(requiresReload)throw new Error('Reload the editor before uploading again.');
           const form=new FormData();form.append('file',file);form.append('bucket',bucket);
           const result=await transport(`${base}/uploads`,'POST',form);
-          if(typeof result.data?.url!=='string')throw new Error('The CMS returned no image URL.');
+          if(typeof result.data?.url!=='string'||!new RegExp('^/storage/'+bucket+'/[a-zA-Z0-9._-]+\\.(?:png|jpe?g|webp|gif|ico)$','i').test(result.data.url))throw new Error('The CMS did not confirm a stored image URL.');
           uploads.set(bucket+'/'+path,publicCmsUrl(site.public_origin,result.data.url));
           onEvent({kind:'finish',operation:'upload',request_id,success:true});return {data:result.data,error:null};
-        }catch(error){const result=failure(error);onEvent({kind:'finish',operation:'upload',request_id,error:result.error!.message,success:false});return result;}
+        }catch(error){const result=failure(error);if(!result.error?.status||[408,409,412].includes(result.error.status)||result.error.status>=500)requiresReload=true;onEvent({kind:'finish',operation:'upload',request_id,error:result.error!.message,success:false});return result;}
       },
       getPublicUrl(path:string){return {data:{publicUrl:uploads.get(bucket+'/'+path)||''}};},
     })},
