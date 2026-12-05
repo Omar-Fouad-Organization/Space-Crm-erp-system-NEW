@@ -127,15 +127,28 @@ class ReadinessDocumentsHttpTest extends TestCase
         file_put_contents($directory.'/certificate.pem', $certificatePem);
         file_put_contents($directory.'/private.pem', $keyPem);
         $this->progress('ephemeral-test-certificate-created');
-        $ready = $directory.'/ready';
-        $scanner = $this->process([PHP_BINARY, base_path('tests/Support/readiness-scanner-double.php'), $directory.'/certificate.pem', $directory.'/private.pem', (string) $scanPort, $ready], base_path(), []);
-        $deadline = microtime(true) + 10;
-        while (!is_file($ready) && $scanner->isRunning() && microtime(true) < $deadline) {
-            clearstatcache(true, $ready);
-            usleep(50000);
+        $realScannerFile = storage_path('p13-real-scanner.json');
+        $realScanner = is_file($realScannerFile) ? json_decode(file_get_contents($realScannerFile), true, flags: JSON_THROW_ON_ERROR) : null;
+        if ($realScanner) {
+            $this->assertSame('127.0.0.1', $realScanner['host']);
+            $this->assertGreaterThan(1024, $realScanner['port']);
+            $this->assertLessThanOrEqual(65535, $realScanner['port']);
+            foreach (['ca', 'certificate', 'key'] as $path) {
+                $this->assertFileExists($realScanner[$path]);
+            }
+            $scanPort = $realScanner['port'];
+            $this->progress('real-engine-through-private-loopback-tunnel');
+        } else {
+            $ready = $directory.'/ready';
+            $scanner = $this->process([PHP_BINARY, base_path('tests/Support/readiness-scanner-double.php'), $directory.'/certificate.pem', $directory.'/private.pem', (string) $scanPort, $ready], base_path(), []);
+            $deadline = microtime(true) + 10;
+            while (!is_file($ready) && $scanner->isRunning() && microtime(true) < $deadline) {
+                clearstatcache(true, $ready);
+                usleep(50000);
+            }
+            $this->assertFileExists($ready, 'The isolated TLS protocol double must start within ten seconds.');
+            $this->progress('tls-protocol-double-ready');
         }
-        $this->assertFileExists($ready, 'The isolated TLS protocol double must start within ten seconds.');
-        $this->progress('tls-protocol-double-ready');
         $baseEnvironment = ['APP_ENV' => 'testing', 'APP_DEBUG' => 'false', 'DB_CONNECTION' => 'mysql', 'DB_URL' => '',
             'DB_HOST' => '127.0.0.1', 'DB_PORT' => (string) $database['port'], 'CACHE_STORE' => 'array',
             'SESSION_DRIVER' => 'file', 'SESSION_SECURE_COOKIE' => 'false', 'MAIL_MAILER' => 'array', 'BCRYPT_ROUNDS' => '4',
@@ -149,6 +162,13 @@ class ReadinessDocumentsHttpTest extends TestCase
             'PARTICIPANT_EVIDENCE_SCANNING_SANDBOX' => 'true', 'PARTICIPANT_EVIDENCE_SCANNER_HOST' => '127.0.0.1',
             'PARTICIPANT_EVIDENCE_SCANNER_PORT' => (string) $scanPort, 'PARTICIPANT_EVIDENCE_SCANNER_CA_FILE' => $directory.'/certificate.pem',
             'QUEUE_CONNECTION' => 'database'];
+        if ($realScanner) {
+            $websiteEnvironment = array_replace($websiteEnvironment, [
+                'PARTICIPANT_EVIDENCE_SCANNER_CA_FILE' => $realScanner['ca'],
+                'PARTICIPANT_EVIDENCE_SCANNER_CLIENT_CERT' => $realScanner['certificate'],
+                'PARTICIPANT_EVIDENCE_SCANNER_CLIENT_KEY' => $realScanner['key'],
+            ]);
+        }
         $migrate = new Process([PHP_BINARY, 'artisan', 'migrate', '--force', '--no-interaction'], $website, $websiteEnvironment);
         $migrate->setTimeout(90);
         $this->assertSame(0, $migrate->run(), 'Only the verified disposable website database may be migrated.');
@@ -210,7 +230,7 @@ class ReadinessDocumentsHttpTest extends TestCase
             $version++;
         }
         $projection = $this->request($portal, 'POST', '/api/portal/read', ['headers' => ['X-CSRF-TOKEN' => $token], 'json' => $fields + ['operation' => 'readiness']]);
-        $this->assertSame('ready', $projection['readiness']['status']);
+        $this->assertSame('ready', $projection['readiness']['status'], json_encode($projection, JSON_THROW_ON_ERROR));
         $this->assertStringNotContainsString('internal HTTP review', json_encode($projection));
         $revision = DB::table('readiness_document_submissions')->orderByDesc('id')->value('id');
         $download = $this->request($staff, 'GET', '/api/b2b/readiness/'.$f['event'].'/'.$f['deal']->id.'/documents/'.$revision);
@@ -225,7 +245,7 @@ class ReadinessDocumentsHttpTest extends TestCase
                 'client' => DB::table('clients')->where('id', $f['deal']->client_id)->value('name'),
                 'booth' => DB::table('booths')->where('id', $f['deal']->booth_id)->value('name'),
                 'pdf' => Fixture::Pdf, 'php' => PHP_BINARY, 'website' => $website,
-                'websiteEnvironment' => $websiteEnvironment], JSON_THROW_ON_ERROR));
+                  'websiteEnvironment' => $websiteEnvironment, 'realScanner' => (bool) $realScanner], JSON_THROW_ON_ERROR));
             $browser->setTimeout(180);
             $this->progress('isolated-browser-started');
             $this->assertSame(0, $browser->run(), $browser->getErrorOutput());

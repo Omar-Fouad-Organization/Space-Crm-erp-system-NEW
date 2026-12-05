@@ -30,6 +30,8 @@ while (true) {
         $command = stream_get_line($socket, 64, "\0");
         if ($command === 'zPING') {
             fwrite($socket, "PONG\0");
+        } elseif ($command === 'zVERSION') {
+            fwrite($socket, 'ClamAV 1.4.3/1/'.gmdate('D M j H:i:s Y')."\0");
         } elseif ($command === 'zINSTREAM') {
             $bytes = '';
             while (($size = unpack('Nsize', $read($socket, 4))['size']) !== 0) {
