@@ -1,4 +1,5 @@
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
+import {useAuth} from '@/contexts/AuthContext';
 import {authorizeExport} from '@/crm/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -123,6 +124,7 @@ interface ExpoStats {
 }
 
 const Expos = () => {
+  const {can} = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
@@ -1136,6 +1138,7 @@ const Expos = () => {
                         <h3 className="text-xl font-semibold mb-2">
                           {expo.name}
                         </h3>
+                        {can('b2b.readiness.view') && <Button variant="link" className="p-0 h-auto" onClick={() => navigate(`/expos/${expo.id}?tab=readiness`)}>Operational readiness</Button>}
 
                         {expo.theme && (
                           <p className="text-sm text-muted-foreground">

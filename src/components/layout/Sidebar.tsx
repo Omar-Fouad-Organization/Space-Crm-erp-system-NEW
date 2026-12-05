@@ -50,6 +50,7 @@ const menuSections = [
     title: 'Financial',
     items: [
       { name: 'Payments', path: '/payments', icon: CreditCard, description: 'Transaction tracking', page: 'payments' },
+      { name: 'Invoices', path: '/invoices', icon: FileText, description: 'Deal-linked invoices', page: 'invoices' },
       { name: 'Finance', path: '/finance', icon: DollarSign, description: 'Financial dashboard', page: 'finance' },
       { name: 'Commissions', path: '/commissions', icon: Percent, description: 'Sales compensation', page: 'commissions' },
       { name: 'Proposals', path: '/proposals', icon: FileText, description: 'Client proposals & e-signatures', page: 'proposals' },

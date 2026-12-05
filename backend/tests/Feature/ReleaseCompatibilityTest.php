@@ -21,7 +21,7 @@ class ReleaseCompatibilityTest extends TestCase
 
     public static function previousVersions(): array
     {
-        return [['a5d054305c2c8c5b49b688ed4e89e17cd5c9c168'], ['76e01be60b8652e288ece4bcbfba890c53267a89']];
+        return [['a5d054305c2c8c5b49b688ed4e89e17cd5c9c168'], ['76e01be60b8652e288ece4bcbfba890c53267a89'], ['3be532a427238e2ab1e6e083dbeb0b6da6e8c968']];
     }
 
     #[DataProvider('previousVersions')]

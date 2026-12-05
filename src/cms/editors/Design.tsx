@@ -83,8 +83,11 @@ const AdminDesign = () => {
   };
 
   const hslToHex = (hsl: string) => {
-    if (/^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(hsl)) return hsl;
-    const [h, s, l] = hsl.split(" ").map((v) => parseFloat(v.replace("%", "")));
+    const value = hsl.trim();
+    if (/^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(value)) return value;
+    const match = value.match(/^(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%$/);
+    if (!match || +match[1]>360 || +match[2]>100 || +match[3]>100) return 'transparent';
+    const [h, s, l] = match.slice(1).map(Number);
     const hDecimal = h / 360;
     const sDecimal = s / 100;
     const lDecimal = l / 100;
@@ -172,7 +175,7 @@ const AdminDesign = () => {
                         placeholder="e.g., 130 45% 30%"
                       />
                       <p className="text-xs text-muted-foreground">
-                        HSL format: hue saturation% lightness%
+                        Hex or HSL: #RRGGBB / hue saturation% lightness%
                       </p>
                     </div>
                   </div>

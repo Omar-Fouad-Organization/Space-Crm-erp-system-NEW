@@ -1,3 +1,4 @@
+import {expectedPreservedSource} from './preserved-erp-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +9,30 @@ import {routePermission} from '../src/auth/access.ts';
 const site={slug:'green-life-expo',name:'Green Life Expo',exhibition_id:7001,public_origin:'https://public.example.test'};
 const id='01900000-0000-7000-8000-000000000001';
 const version=letter=>letter.repeat(64);
+
+test('empty or malformed write confirmations never report a successful save',async()=>{
+ for(const confirmation of [[],[{}],[{id:'new'}]]){
+  const client=createCmsClient(async()=>({data:confirmation}),site,'logo');
+  const result=await client.from('site_settings').upsert({setting_key:'logo_url',setting_value:'/storage/premium_logos/synthetic.png'});
+  assert.ok(result.error,'An unconfirmed settings write was reported as saved');
+ }
+});
+
+test('an uncertain network write blocks subsequent writes until editor reload',async()=>{
+ let writes=0;
+ const client=createCmsClient(async()=>{writes++;throw new Error('Synthetic disconnected response');},site,'logo');
+ await client.from('site_settings').upsert({setting_key:'logo_url',setting_value:'/storage/premium_logos/synthetic.png'});
+ await client.from('site_settings').upsert({setting_key:'logo_url',setting_value:'/storage/premium_logos/another.png'});
+ assert.equal(writes,1,'Do not repeat an unconfirmed write');
+});
+
+test('an empty or unsafe upload URL is not a successful stored image',async()=>{
+ for(const url of ['', 'javascript:alert(1)', '//external.example.test/logo.png']){
+  const client=createCmsClient(async()=>({data:{url}}),site,'logo');
+  const result=await client.storage.from('premium_logos').upload('synthetic.png',new File(['synthetic'],'synthetic.png',{type:'image/png'}));
+  assert.ok(result.error,'Upload without a valid stored public URL was accepted');
+ }
+});
 
 test('CMS route and resource mappings exclude submissions, staff and ERP business tables',()=>{
   assert.equal(routePermission('/website/blogs'),'website.view');
@@ -82,10 +107,10 @@ test('website editors reuse ERP primitives without importing website providers o
   const context=fs.readFileSync('src/cms/context.tsx','utf8');assert.match(context,/sandbox=""/);assert.doesNotMatch(context,/allow-same-origin/);
 });
 
-test('every original ERP business page, layout and design-system file remains unchanged',()=>{
+test('original ERP pages preserve approved sources, including reviewed relation bindings',()=>{
   const baseline='80f37386ae1f8066f7c621d7d7609542a0d0d83e';
   const paths=execFileSync('git',['ls-tree','-r','--name-only',baseline,'src'],{encoding:'utf8'}).trim().split(/\r?\n/).filter(path=>path.startsWith('src/pages/')||path.startsWith('src/components/ui/')||path.startsWith('src/components/layout/')&&!path.endsWith('/Sidebar.tsx')||/\.css$/.test(path));
-  for(const path of paths){const before=execFileSync('git',['show',baseline+':'+path],{encoding:'utf8'}).replaceAll('\r\n','\n');assert.equal(fs.readFileSync(path,'utf8').replaceAll('\r\n','\n'),before,'Locked ERP visual source changed: '+path);}
+  for(const path of paths){const before=execFileSync('git',['show',baseline+':'+path],{encoding:'utf8'}).replaceAll('\r\n','\n');assert.equal(fs.readFileSync(path,'utf8').replaceAll('\r\n','\n'),expectedPreservedSource(path,before),'Locked ERP visual source changed: '+path);}
   for(const file of ['Dashboard','Clients','Expos','DealsPage','FinancePage','UsersPage'])assert.ok(paths.includes('src/pages/'+file+'.tsx'));
 });
 

@@ -1,0 +1,16 @@
+Actual local isolated results — 2026-12-02
+
+ERP Laravel: 253 passed; 3190 assertions; 0 failures/errors/skips.
+ERP duration: 1511.47 seconds.
+Website Laravel: 92 passed; 595 assertions; 0 failures/errors/skips.
+Website duration: 38.721 seconds.
+ERP frontend: 43 passed. Website frontend: 25 passed.
+ERP navigation: 38 passed. TypeScript/build: both passed.
+Final currency-fit/source-preservation recheck: 20 passed; ERP TypeScript/build passed.
+Protected browser: 15 smoke observations + 4 responsive observations, no API/JavaScript errors.
+Currency numeric amount stays on one line at 1440/1280/390px.
+
+No operational database was used for PHPUnit. Disposable MySQL was stopped.
+Website environment bootstrap attempts failed before suite execution; cache/backend
+relocation fixed the Windows sandbox file-status limitation, without application/vendor patches.
+No new GitHub Actions outcome is implied by this local evidence.

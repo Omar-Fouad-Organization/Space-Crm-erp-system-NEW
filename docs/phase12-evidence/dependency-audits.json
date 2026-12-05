@@ -1,0 +1,34 @@
+{
+  "verified_at": "2026-12-02T15:49:52.141Z",
+  "source": "Actual protected-server candidate audit output, separate from GitHub Actions",
+  "applications": {
+    "erp": {
+      "composer": {
+        "advisories": [],
+        "abandoned": []
+      },
+      "npm_vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    "web": {
+      "composer": {
+        "advisories": [],
+        "abandoned": []
+      },
+      "npm_vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    }
+  }
+}
