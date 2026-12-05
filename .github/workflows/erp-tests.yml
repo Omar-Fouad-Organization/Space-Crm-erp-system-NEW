@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Omar-Fouad-Organization/Premium-website
-          ref: 5fee6e48eafa488cd7d4a1eb86d0a1f6510fca29 # Reviewed Stage 3 scanner hardening; immutable companion commit.
+          ref: cf8bb36c058a281f330c1157a2fd687d81f5ce38 # Reviewed Stage 3 scanner hardening; immutable companion commit.
           path: .readiness-website
           persist-credentials: false
       - name: Prepare companion disposable database and locked dependencies
