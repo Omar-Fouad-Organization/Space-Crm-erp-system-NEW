@@ -378,4 +378,15 @@ class CommissionLedgerTest extends TestCase
         $this->assertSame(1, DB::table('payments')->count());
         $this->assertSame('pending', DB::table('workflow_requests')->find($w['id'])->status);
     }
+
+    public function test_deal_projection_uses_the_authoritative_ceiling_and_original_compensation_owner(): void
+    {
+        $f = $this->fixture('1026', ['base_price' => '1000', 'discount_percentage' => '10', 'tax_percentage' => '14']);
+        DB::table('deals')->where('id', $f['deal']['id'])->update(['attributes' => json_encode(['commission_potential' => '9999.00'])]);
+        $this->actingAs($this->admin)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '45.00');
+        $next = User::factory()->create(['role' => 'sales', 'status' => 'active', 'record_scope' => 'all']);
+        app(CrmService::class)->save('deals', [...$this->dealInput($f['deal']['id']), 'salesperson_id' => $next->id], $this->admin, $f['deal']['id']);
+        $this->actingAs($next)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonMissingPath('data.commission_potential')->assertJsonMissingPath('data.commission_percentage');
+        $this->actingAs($this->sales)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '45.00');
+    }
 }

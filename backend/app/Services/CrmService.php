@@ -109,7 +109,17 @@ class CrmService
             }
         }
         if ($resource === 'deals') {
-
+            $commissionSubject = $row->salesperson_id;
+            $ledger = app(CommissionLedger::class);
+            $data['commission_ledger_active'] = $ledger->enabled();
+            if ($data['commission_ledger_active']) {
+                $account = $ledger->account($row->id);
+                $commission = DB::table('commissions')->where('deal_id', $row->id)->first();
+                $commissionSubject = $account ? $ledger->version($account)->salesperson_id : ($commission?->salesperson_id ?? $row->salesperson_id);
+                // Never derive a second ceiling from the original React DTO or ancillary attributes.
+                $data['commission_potential'] = $account
+                    ? CommissionMath::money($ledger->balances($account->id)['potential_delta']) : ($commission?->amount ?? '0.00');
+            }
             $data['paid_amount'] = $this->decimal(app(WorkflowService::class)->received($row->id));
             $data['credit_amount']=$this->decimal(app(WorkflowService::class)->credit($row->id));
             $data['remaining_amount'] = $this->decimal($this->cents($row->amount) - $this->cents($data['credit_amount']??0) - $this->cents($data['paid_amount']));
@@ -168,8 +178,8 @@ class CrmService
             $data['commission_ledger_account_id'] = app(CommissionLedger::class)->account($row->deal_id)?->id;
         }
         if ($resource === 'deals' && app(CommissionLedger::class)->enabled() && app(PermissionPolicy::class)->enabled()
-            && !app(PermissionPolicy::class)->allows('commissions.view_all', $user) && $row->salesperson_id !== $user->id) {
-            unset($data['commission_percentage'], $data['commission_amount'], $data['commission_rate']);
+            && !app(PermissionPolicy::class)->allows('commissions.view_all', $user) && $commissionSubject !== $user->id) {
+            unset($data['commission_percentage'], $data['commission_amount'], $data['commission_rate'], $data['commission_potential']);
         }
         return $data;
     }
