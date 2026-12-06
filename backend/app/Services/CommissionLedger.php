@@ -17,6 +17,16 @@ class CommissionLedger
         return (bool) config('commission_ledger.enabled') && Schema::hasTable('commission_accounts');
     }
 
+    public function guardFinancialWrite(int $deal): void
+    {
+        // Turning off a posting dependency must not revert an enrolled deal to the
+        // legacy writer and silently omit its next receipt/refund/commission event.
+        if (!config('commission_ledger.enabled') && Schema::hasTable('commission_accounts')) {
+            abort_if(DB::table('commission_accounts')->where('deal_id', $deal)->where('status', 'active')->lockForUpdate()->first(),
+                503, 'Financial writes are frozen: this deal has an active cash commission policy but its ledger is disabled.');
+        }
+    }
+
     public function account(int $deal, bool $lock = false): ?object
     {
         if (!$this->enabled()) {

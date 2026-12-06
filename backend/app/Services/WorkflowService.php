@@ -264,6 +264,7 @@ class WorkflowService
                 ->lockForUpdate()
                 ->first();
             if ($v["decision"] === "approved") {
+                app(CommissionLedger::class)->guardFinancialWrite($deal->id);
                 $this->validateLinks((array) $w);
                 $amount = $this->crm->cents($w->amount ?? 0);
                 if (in_array($w->kind, ["refund", "receipt_reversal"])) {

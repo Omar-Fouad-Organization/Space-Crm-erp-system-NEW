@@ -54,6 +54,11 @@ class CommissionOperations
             'baseline_lots.*.paid' => 'required|numeric|min:0|decimal:0,2|max:9999999999999.99',
             'baseline_lots.*.recovered' => 'required|numeric|min:0|decimal:0,2|max:9999999999999.99',
         ])->validate();
+        foreach (['account_id', 'commission_id', 'salesperson_id', 'target_account_id', 'new_salesperson_id'] as $field) {
+            if (isset($v[$field])) $v[$field] = (int) $v[$field];
+        }
+        if (isset($v['baseline_lots'])) foreach ($v['baseline_lots'] as &$lot) $lot['payment_id'] = (int) $lot['payment_id'];
+        unset($lot);
         $this->gate($v['kind'], $user);
         if ($v['kind'] === 'historical_baseline') {
             abort_unless(!empty($v['commission_id']) && !empty($v['snapshot_sha256']) && array_key_exists('baseline_lots', $v), 422, 'An explicit historical receipt allocation and reconciliation hash are required.');
@@ -166,7 +171,7 @@ class CommissionOperations
             }
             $payload = json_decode($action->payload, true, flags: JSON_THROW_ON_ERROR);
             abort_if($action->requested_by === $user->id || $action->salesperson_id === $user->id
-                || ($payload['new_salesperson_id'] ?? null) === $user->id, 403, 'Independent review is required; do not approve your own compensation.');
+                || (int) ($payload['new_salesperson_id'] ?? 0) === (int) $user->id, 403, 'Independent review is required; do not approve your own compensation.');
             $account = $this->ledger->account($action->deal_id, true);
             if ($v['decision'] === 'approved') {
                 if ($action->kind === 'historical_baseline') {

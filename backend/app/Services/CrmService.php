@@ -314,10 +314,14 @@ class CrmService
                 $deal = DB::table('deals')->where('id',$data['deal_id'])->lockForUpdate()->first();
                 if (isset($data['client_id']) && $data['client_id'] != $deal->client_id) $this->invalid('client_id','The client must match the related deal.');
             }
-            if ($resource === 'deals') $this->validateDeal($data, $before, $installments);
+            if ($resource === 'deals') {
+                if ($before) app(CommissionLedger::class)->guardFinancialWrite($before->id);
+                $this->validateDeal($data, $before, $installments);
+            }
             if ($resource === 'payment_schedules') {
                 if(!$this->approvedChange && (!$before || $before->due_date!==$data['due_date'])) { $expoId=DB::table('deals')->where('id',$data['deal_id'])->value('exhibition_id');$end=DB::table('exhibitions')->where('id',$expoId)->value('end_date');if($end && $data['due_date']>\Carbon\Carbon::parse($end)->addDays(30)->toDateString())$this->invalid('due_date','Installments beyond 30 days after the exhibition require payment terms approval.'); }
                 $deal = DB::table('deals')->where('id',$data['deal_id'])->lockForUpdate()->first();
+                app(CommissionLedger::class)->guardFinancialWrite($deal->id);
         if ($this->cents($data['amount']) <= 0) $this->invalid('amount','Installment must be greater than zero.');
                 $allocated = DB::table('payment_schedules')->where('deal_id',$deal->id)->when($id,fn($q)=>$q->where('id','!=',$id))->sum('amount');
                 if ($this->cents($allocated)+$this->cents($data['amount']) > $this->cents($deal->amount)) $this->invalid('amount','Installments cannot exceed the deal amount.');
@@ -330,6 +334,7 @@ class CrmService
             if ($resource === 'payments') {
                 $schedule = DB::table('payment_schedules')->where('id',$data['payment_schedule_id'])->lockForUpdate()->first();
                 $deal = DB::table('deals')->where('id',$schedule->deal_id)->lockForUpdate()->first();
+                app(CommissionLedger::class)->guardFinancialWrite($deal->id);
                 if ($deal->status !== 'closed_won') $this->invalid('payment_schedule_id','Close the deal as won before receiving payment.');
                 if ($id && $before->payment_schedule_id != $data['payment_schedule_id']) $this->invalid('payment_schedule_id','A payment cannot be moved to another installment.');
                 if (app(CommissionLedger::class)->enabled()) {
@@ -345,6 +350,7 @@ class CrmService
 
             }
             if ($resource === 'commissions') {
+                app(CommissionLedger::class)->guardFinancialWrite($before->deal_id);
                 if (app(CommissionLedger::class)->enabled() && $data['status'] !== $before->status) {
                     $this->invalid('status', 'Use the independently reviewed receipt-linked commission ledger. Historical commissions require an explicit reviewed baseline.');
                 }

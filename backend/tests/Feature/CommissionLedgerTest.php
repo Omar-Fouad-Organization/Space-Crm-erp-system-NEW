@@ -356,4 +356,26 @@ class CommissionLedgerTest extends TestCase
         $this->assertSame(5000, app(CommissionLedger::class)->balances($a->id)['earned_delta']);
         $this->assertSame(0, array_sum(array_column(app(CommissionLedger::class)->lots($a->id), 'clawback')));
     }
+
+    public function test_numeric_string_future_recipient_cannot_approve_their_own_attribution(): void
+    {
+        $f = $this->fixture('1000'); $this->receipt($f, '100');
+        $r = $this->actingAs($this->admin)->postJson('/api/commission-ledger/requests', ['kind' => 'attribution', 'account_id' => (string) $f['account']->id,
+            'salesperson_id' => (string) $this->sales->id, 'new_salesperson_id' => (string) $this->manager->id,
+            'reason' => 'Synthetic numeric string review boundary', 'idempotency_key' => (string) Str::uuid()])->assertCreated()->json('data');
+        $this->actingAs($this->manager)->postJson('/api/commission-ledger/requests/'.$r['id'].'/review',
+            ['decision' => 'approved', 'review_note' => 'Must reject the future recipient as reviewer'])->assertForbidden();
+        $this->assertSame($this->sales->id, app(CommissionLedger::class)->version($f['account'])->salesperson_id);
+    }
+
+    public function test_disabling_the_ledger_freezes_enrolled_financial_writes_instead_of_omitting_events(): void
+    {
+        $f = $this->fixture('1000'); $p = $this->receipt($f, '100');
+        $w = app(WorkflowService::class)->request(['kind' => 'refund', 'deal_id' => $f['deal']['id'], 'payment_id' => $p->id, 'amount' => '100', 'reason' => 'Synthetic pending refund before dependency disabled'], $this->admin);
+        config(['commission_ledger.enabled' => false]);
+        $this->actingAs($this->admin)->postJson('/api/records/payments', ['name' => 'MUST-NOT-POST', 'payment_schedule_id' => $f['schedule']['id'], 'amount' => '100', 'paid_date' => now()->toDateString(), 'method' => 'cash'])->assertStatus(503);
+        $this->actingAs($this->manager)->postJson('/api/workspace/requests/'.$w['id'].'/review', ['decision' => 'approved', 'review_note' => 'Must fail closed while ledger disabled'])->assertStatus(503);
+        $this->assertSame(1, DB::table('payments')->count());
+        $this->assertSame('pending', DB::table('workflow_requests')->find($w['id'])->status);
+    }
 }
