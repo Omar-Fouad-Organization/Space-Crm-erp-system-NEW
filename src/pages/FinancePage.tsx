@@ -1,4 +1,5 @@
 import {FinanceChart} from '@/components/workspace/FinanceChart';
+import {CommissionLedgerWorkspace} from '@/components/finance/CommissionLedgerWorkspace';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api,exportCsv} from '@/crm/api';
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
@@ -86,6 +87,7 @@ interface PaymentRecord {
 }
 
 interface CommissionRecord {
+  commission_ledger_active?: boolean;
   id: string;
   deal_id: string;
   deal_title: string;
@@ -149,7 +151,7 @@ const Finance = () => {
     loadData();
   }, [selectedTimeframe]);
 
-  const loadData = async()=>{setLoading(true);try{const [deals,clients,schedules,receipts,commissions]=await Promise.all([apiAll('deals'),apiAll('clients'),apiAll('payment_schedules'),apiAll('payments'),apiAll('commissions')]);const currency=(await apiMetadata()).settings.currency;const movementRows=(await api<any>('workspace/cash-movements')).data;setMovements(movementRows.filter((m:any)=>m.currency===currency));const report=await api<any>('workspace/finance?currency='+currency+'&days='+({ '7d':7,'30d':30,'90d':90,'1y':365 }[selectedTimeframe]||30));const dealIds=new Set(deals.filter(d=>d.currency===currency).map(d=>d.id));const payments:any[]=schedules.filter(p=>dealIds.has(p.deal_id)).map(p=>({...p,deal_title:p.deal_id_label,amount:Number(p.amount),status:p.status,paid_date:p.status==='paid'?p.paid_date:undefined,client_id:deals.find(d=>d.id===p.deal_id)?.client_id,client_name:deals.find(d=>d.id===p.deal_id)?.client_name||'',payment_type:schedules.filter(s=>s.deal_id===p.deal_id).length>1?(schedules.filter(s=>s.deal_id===p.deal_id).sort((a,b)=>a.due_date.localeCompare(b.due_date)).findIndex(s=>s.id===p.id)===0?'initial':'final'):'full',installment_number:schedules.filter(s=>s.deal_id===p.deal_id).sort((a,b)=>a.due_date.localeCompare(b.due_date)).findIndex(s=>s.id===p.id)+1,total_installments:schedules.filter(s=>s.deal_id===p.deal_id).length}));const commissionRecords:any[]=commissions.filter(c=>dealIds.has(c.deal_id)).map(c=>({...c,user_id:c.sales_person_id,user_name:c.sales_person_name,percentage:Number(c.commission_percentage||0),amount:Number(c.commission_amount),trigger_event:'deal_closed'}));const collected=receipts.filter(p=>p.currency===currency).reduce((n,p)=>n+Number(p.amount),0),total=payments.reduce((n,p)=>n+p.amount,0);setDeals(deals);setClients(clients);setPayments(payments as any);setCommissions(commissionRecords as any);setMetrics(Object.fromEntries(Object.entries(report.metrics).map(([key,value])=>[key,value===null?null:Number(value)])) as unknown as FinancialMetrics);}catch(error){toast({title:'Finance unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoading(false);}};
+  const loadData = async()=>{setLoading(true);try{const [deals,clients,schedules,receipts,commissions]=await Promise.all([apiAll('deals'),apiAll('clients'),apiAll('payment_schedules'),apiAll('payments'),apiAll('commissions')]);const currency=(await apiMetadata()).settings.currency;const movementRows=(await api<any>('workspace/cash-movements')).data;setMovements(movementRows.filter((m:any)=>m.currency===currency));const report=await api<any>('workspace/finance?currency='+currency+'&days='+({ '7d':7,'30d':30,'90d':90,'1y':365 }[selectedTimeframe]||30));const dealIds=new Set(deals.filter(d=>d.currency===currency).map(d=>d.id));const payments:any[]=schedules.filter(p=>dealIds.has(p.deal_id)).map(p=>({...p,deal_title:p.deal_id_label,amount:Number(p.amount),status:p.status,paid_date:p.status==='paid'?p.paid_date:undefined,client_id:deals.find(d=>d.id===p.deal_id)?.client_id,client_name:deals.find(d=>d.id===p.deal_id)?.client_name||'',payment_type:schedules.filter(s=>s.deal_id===p.deal_id).length>1?(schedules.filter(s=>s.deal_id===p.deal_id).sort((a,b)=>a.due_date.localeCompare(b.due_date)).findIndex(s=>s.id===p.id)===0?'initial':'final'):'full',installment_number:schedules.filter(s=>s.deal_id===p.deal_id).sort((a,b)=>a.due_date.localeCompare(b.due_date)).findIndex(s=>s.id===p.id)+1,total_installments:schedules.filter(s=>s.deal_id===p.deal_id).length}));const commissionRecords:any[]=commissions.filter(c=>dealIds.has(c.deal_id)&&!c.commission_ledger_account_id).map(c=>({...c,user_id:c.sales_person_id,user_name:c.sales_person_name,percentage:Number(c.commission_percentage||0),amount:Number(c.commission_amount),trigger_event:'deal_closed'}));const collected=receipts.filter(p=>p.currency===currency).reduce((n,p)=>n+Number(p.amount),0),total=payments.reduce((n,p)=>n+p.amount,0);setDeals(deals);setClients(clients);setPayments(payments as any);setCommissions(commissionRecords as any);setMetrics(Object.fromEntries(Object.entries(report.metrics).map(([key,value])=>[key,value===null?null:Number(value)])) as unknown as FinancialMetrics);}catch(error){toast({title:'Finance unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoading(false);}};
 
   const sendPaymentReminder = async (_paymentId:string)=>{window.location.hash='/workspace?section=reminders&resource=payment_schedules&record='+_paymentId;};
 
@@ -628,6 +630,8 @@ const Finance = () => {
           </Card>
         </TabsContent>
         <TabsContent value="commissions" className="space-y-4">
+          <CommissionLedgerWorkspace/>
+          <p className="text-sm text-muted-foreground">Historical contract entitlements below remain unchanged. Receipt-linked approval, settlement and recovery use the independently reviewed statement above.</p>
           {/* Commissions List */}
           <div className="space-y-4">
 
@@ -701,7 +705,7 @@ const Finance = () => {
                       </div>
 
                       <div className="flex items-center space-x-2">
-                        {commission.status === 'pending' && (
+                        {commission.status === 'pending' && !commission.commission_ledger_active && (
                           <Button
                             onClick={() => approveCommission(commission.id)}
                             size="sm"
@@ -711,7 +715,7 @@ const Finance = () => {
                             Approve
                           </Button>
                         )}
-                        {commission.status === 'approved' && (
+                        {commission.status === 'approved' && !commission.commission_ledger_active && (
                           <Button
                             onClick={() => markCommissionPaid(commission.id)}
                             size="sm"

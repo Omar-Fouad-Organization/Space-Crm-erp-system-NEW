@@ -25,6 +25,7 @@ class PermissionPolicy
     {
         $entry = $this->registry()[$permission] ?? null;
         if (!$entry) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Unknown or future permission.'];
+        if (str_starts_with($permission, 'commissions.ledger.') && (!$this->enabled() || !config('commission_ledger.enabled'))) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Receipt-linked commission policy is inactive.'];
         if ((str_starts_with($permission,'b2b.hosted.') || str_starts_with($permission,'b2b.onsite.')) && !config('b2b.onsite_enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Hosted and on-site operations are not activated.'];
         if (str_starts_with($permission, 'sponsor_delivery.') && (!$this->enabled() || !config('sponsor_delivery.enabled'))) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Sponsorship deliverables require activation and granular authorization.'];
         if (str_starts_with($permission,'b2b.readiness.') && !config('b2b.readiness_enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Operational readiness is not activated.'];
@@ -42,6 +43,8 @@ class PermissionPolicy
         $reason = $overridden ? ($allowed ? 'Individual grant.' : 'Explicit individual denial.') : ($allowed ? 'Inherited from organizational role.' : 'Not included in organizational role.');
         if ($allowed && $this->enabled()) {
             $dependencies = [];
+            if ($permission === 'commissions.view_all' || str_starts_with($permission, 'commissions.ledger.')) $dependencies = ['commissions.view', 'financial.fields.view'];
+            if ($permission === 'profitability.view' && config('commission_ledger.enabled')) $dependencies[] = 'commissions.view_all';
             if (str_starts_with($permission,'visitors.attendance.')) {
                 $dependencies[] = 'visitors.view';
                 if ($permission !== 'visitors.attendance.view') { $dependencies[] = 'visitors.attendance.view'; }

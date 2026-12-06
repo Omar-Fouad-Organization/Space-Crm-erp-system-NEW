@@ -72,6 +72,12 @@ class PermissionRegistry
             $registry[$resource.'.reassign'] = $this->entry(config('crm.resources.'.$resource.'.title'), 'Change exhibition ownership', $registry[$resource.'.edit']['roles']);
         }
         foreach (['approve', 'pay'] as $action) $registry['commissions.'.$action] = $this->entry('Commissions', ucfirst($action).' commissions', $registry['commissions.edit']['roles']);
+        if (config('commission_ledger.enabled')) $registry['commissions.view']['roles'][] = 'sales';
+        $registry['commissions.view_all'] = $this->entry('Commissions', 'View other employees’ compensation', ['super_admin', 'management', 'finance']);
+        foreach (['request', 'review', 'pay', 'recover', 'adjust'] as $action) {
+            $roles = in_array($action, ['review', 'adjust'], true) ? ['super_admin', 'management'] : ['super_admin', 'management', 'finance'];
+            $registry['commissions.ledger.'.$action] = $this->entry('Commissions', ucfirst($action).' receipt-linked commission commands', $roles);
+        }
         foreach (['view', 'edit'] as $action) $registry['employees.salary.'.$action] = $this->entry('HR & Team', ucfirst($action).' salary fields', $registry['employees.'.$action]['roles']);
         foreach (WorkflowService::KINDS as $kind) {
             $financial = in_array($kind, ['refund', 'receipt_reversal', 'credit_note', 'commission_recovery']);

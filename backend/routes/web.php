@@ -3,6 +3,13 @@ use App\Http\Controllers\CrmController;
 use App\Http\Controllers\SessionController;
 use App\Http\Middleware\CrmAuthenticated;
 use Illuminate\Support\Facades\Route;
+Route::prefix('api/commission-ledger')->middleware([CrmAuthenticated::class, 'throttle:120,1,commission-ledger'])->group(function () {
+    $controller = \App\Http\Controllers\CommissionLedgerController::class;
+    Route::get('/', [$controller, 'index']);
+    Route::get('{id}/history', [$controller, 'history'])->whereNumber('id');
+    Route::post('requests', [$controller, 'request']);
+    Route::post('requests/{id}/review', [$controller, 'review'])->whereUuid('id');
+});
 Route::prefix('api/participant-administration')->middleware([CrmAuthenticated::class,'throttle:60,1,portal-staff'])->group(function(){
     Route::get('/',[\App\Http\Controllers\ParticipantAdministrationController::class,'index']);
     Route::post('command',[\App\Http\Controllers\ParticipantAdministrationController::class,'command']);

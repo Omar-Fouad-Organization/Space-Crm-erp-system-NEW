@@ -14,6 +14,7 @@ use Illuminate\Validation\ValidationException;
 class CrmService
 {
     public bool $approvedChange=false;
+    public ?int $approvedWorkflowId = null;
     private array $labels=[];
     public function primeLabels(string $resource,array $rows,$user=null): void {
         $ids=[];foreach($rows as $row){if($resource==='deals')$ids[]=$row->id;elseif(isset($row->deal_id))$ids[]=$row->deal_id;}if($resource==='payments')$ids=DB::table('payment_schedules')->whereIn('id',array_map(fn($row)=>$row->payment_schedule_id,$rows))->pluck('deal_id')->all();if($ids&&in_array($resource,['deals','payment_schedules','payments','invoices','commissions']))FinancialSnapshot::prime(array_values(array_unique($ids)));
@@ -162,6 +163,14 @@ class CrmService
             foreach (SensitiveFields::FINANCIAL as $key) unset($data[$key]);
         }
         if ($resource==='tasks') $data['b2b_source']=app(B2BFollowupTasks::class)->source((int)$row->id,$user);
+        if ($resource === 'commissions') {
+            $data['commission_ledger_active'] = app(CommissionLedger::class)->enabled();
+            $data['commission_ledger_account_id'] = app(CommissionLedger::class)->account($row->deal_id)?->id;
+        }
+        if ($resource === 'deals' && app(CommissionLedger::class)->enabled() && app(PermissionPolicy::class)->enabled()
+            && !app(PermissionPolicy::class)->allows('commissions.view_all', $user) && $row->salesperson_id !== $user->id) {
+            unset($data['commission_percentage'], $data['commission_amount'], $data['commission_rate']);
+        }
         return $data;
     }
 
@@ -323,6 +332,12 @@ class CrmService
                 $deal = DB::table('deals')->where('id',$schedule->deal_id)->lockForUpdate()->first();
                 if ($deal->status !== 'closed_won') $this->invalid('payment_schedule_id','Close the deal as won before receiving payment.');
                 if ($id && $before->payment_schedule_id != $data['payment_schedule_id']) $this->invalid('payment_schedule_id','A payment cannot be moved to another installment.');
+                if (app(CommissionLedger::class)->enabled()) {
+                    $current = app(CommissionLedger::class)->cash($deal->id);
+                    $currentSchedule = app(CommissionLedger::class)->scheduleCash($schedule->id);
+                    if ($current['net'] + $this->cents($data['amount']) > $this->cents($deal->amount) - $current['credits']
+                        || $currentSchedule['net'] + $this->cents($data['amount']) > $this->cents($schedule->amount) - $currentSchedule['credits']) $this->invalid('amount', 'Receipt exceeds the current locked net balance.');
+                }
                 $paid = $this->decimal(app(WorkflowService::class)->scheduleReceived($schedule->id));
                 if($id) $this->invalid('amount','Receipts are immutable. Request a reversal and record a corrected receipt.');
                 if(app(WorkflowService::class)->received($deal->id)+$this->cents($data['amount'])>$this->cents($deal->amount)-app(WorkflowService::class)->credit($deal->id)) $this->invalid('amount','Payment exceeds the net deal balance after credit notes.');
@@ -330,6 +345,9 @@ class CrmService
 
             }
             if ($resource === 'commissions') {
+                if (app(CommissionLedger::class)->enabled() && $data['status'] !== $before->status) {
+                    $this->invalid('status', 'Use the independently reviewed receipt-linked commission ledger. Historical commissions require an explicit reviewed baseline.');
+                }
                 if ($data['deal_id'] != $before->deal_id || $data['salesperson_id'] != $before->salesperson_id || $this->cents($data['amount']) !== $this->cents($before->amount)) $this->invalid('amount','Commission amounts and relationships are calculated from the deal.');
                 $order = ['pending'=>0,'approved'=>1,'paid'=>2];
                 if ($order[$data['status']] < $order[$before->status] || $order[$data['status']] > $order[$before->status]+1) $this->invalid('status','Approve a commission before paying it; paid commissions cannot be reversed here.');
@@ -354,8 +372,14 @@ class CrmService
                 }
                 $commission = DB::table('commissions')->where('deal_id',$id)->first();
                 $amount = in_array($data['status'],['closed_lost','cancelled']) ? '0.00' : (string) BigDecimal::of($data['base_price'] ?? $data['amount'])->multipliedBy($data['commission_percentage'] ?? 0)->dividedBy(100,2,RoundingMode::HALF_UP);
-                if (!$commission && $this->cents($amount)>0) $this->insert('commissions',['name'=>'Commission — '.$data['name'],'deal_id'=>$id,'salesperson_id'=>$data['salesperson_id'],'amount'=>$amount,'status'=>'pending'],$user->id);
-                elseif ($commission && $commission->status === 'pending') DB::table('commissions')->where('id',$commission->id)->update(['salesperson_id'=>$data['salesperson_id'],'amount'=>$amount,'updated_at'=>now()]);
+                $ledger = app(CommissionLedger::class);
+                $cashPolicy = $ledger->enabled();
+                if ($cashPolicy && !$before) $amount = CommissionMath::money(CommissionMath::terms((object) $data)['ceiling']);
+                if (!$commission && ($this->cents($amount)>0 || ($cashPolicy && !$before))) {
+                    $commissionId = $this->insert('commissions',['name'=>'Commission — '.$data['name'],'deal_id'=>$id,'salesperson_id'=>$data['salesperson_id'],'amount'=>$amount,'status'=>'pending'],$user->id);
+                    $commission = DB::table('commissions')->find($commissionId);
+                } elseif (!$cashPolicy && $commission && $commission->status === 'pending') DB::table('commissions')->where('id',$commission->id)->update(['salesperson_id'=>$data['salesperson_id'],'amount'=>$amount,'updated_at'=>now()]);
+                if ($commission) $ledger->onDealSaved($before, DB::table('deals')->find($id), $commission, $user->id, $this->approvedChange, $this->approvedWorkflowId);
                 if ($before?->booth_id && $before->booth_id != ($data['booth_id'] ?? null)) $this->syncBooth($before->booth_id);
                 if (!empty($data['booth_id'])) $this->syncBooth($data['booth_id']);
             }
@@ -364,6 +388,7 @@ class CrmService
                 foreach ($attendees as $uid) DB::table('meeting_attendees')->insert(['meeting_id'=>$id,'user_id'=>$uid]);
             }
             $after = DB::table($resource)->find($id);
+            if ($resource === 'payments') app(CommissionLedger::class)->receipt($after, $user->id);
             $this->audit($resource,$id,$before ? 'update' : 'create',$user->id,$before,$after);
             return $this->present($resource,$after,$user);
         }, 3);
@@ -393,6 +418,9 @@ class CrmService
             if ($package->exhibition_id != $data['exhibition_id'] || $package->currency !== $data['currency']) $this->invalid('sponsorship_package_id','Package exhibition and currency must match the deal.');
         }
         if ($before) {
+            $policy = app(CommissionLedger::class)->account($before->id);
+            if ($policy && $before->currency !== $data['currency']) $this->invalid('currency', 'The commission ledger currency is immutable.');
+            if ($policy && in_array($before->status, ['cancelled', 'closed_lost'], true) && !in_array($data['status'], ['cancelled', 'closed_lost'], true)) $this->invalid('status', 'A cancelled commission policy cannot be reopened without a separately reviewed settlement policy.');
             if ($before->client_id != $data['client_id']) {
                 foreach (['tasks','meetings','documents','tickets'] as $table) {
                     if (DB::table($table)->where('deal_id',$before->id)->whereNotNull('client_id')->where('client_id','!=',$data['client_id'])->exists()) $this->invalid('client_id','Related records still reference the original client. Update those relationships before changing the deal client.');
@@ -410,7 +438,10 @@ class CrmService
                 $allocated = DB::table('payment_schedules')->where('deal_id',$before->id)->sum('amount');
                 if ($this->cents($data['amount']) < $this->cents($allocated)) $this->invalid('amount','Deal amount cannot be less than allocated installments.');
                 $paid = DB::table('payments')->whereIn('payment_schedule_id',$ids)->sum('amount');
-                if ($this->cents($paid)>0 && $data['status'] !== 'closed_won') $this->invalid('status','A deal with received payments must remain closed won.');
+                if ($this->cents($paid)>0 && $data['status'] !== 'closed_won') {
+                    $cash = $policy ? app(CommissionLedger::class)->cash($before->id) : null;
+                    if (!$cash || $cash['net'] !== 0 || $cash['credits'] !== $this->cents($data['amount']) || !in_array($data['status'], ['cancelled', 'closed_lost'], true)) $this->invalid('status','Received cash requires a full approved refund and final credit settlement before cancellation.');
+                }
             }
             if ($installments !== null) $this->invalid('installments','Manage existing installments in Payment schedules.');
         } elseif ($installments !== null) {
