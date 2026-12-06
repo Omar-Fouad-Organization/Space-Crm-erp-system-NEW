@@ -98,9 +98,16 @@ class CommissionStatement
             ->when(isset($v['to']), fn ($q) => $q->where('effective_date', '<=', $v['to']))
             ->orderByDesc('id')->paginate(100, ['*'], 'page', $v['page'] ?? 1);
         // Terms deltas are account-wide; own-only history includes financial lots only.
-        $data = collect($entries->items())->map(function ($entry) use ($employee) {
+        $pageRows = collect($entries->items());
+        $payments = DB::table('payments')->whereIn('id', $pageRows->pluck('payment_id')->filter())->pluck('name', 'id');
+        $versions = DB::table('commission_policy_versions')->whereIn('id', $pageRows->pluck('version_id'))->get()->keyBy('id');
+        $employees = DB::table('users')->whereIn('id', $pageRows->pluck('salesperson_id'))->pluck('name', 'id');
+        $data = $pageRows->map(function ($entry) use ($employee, $payments, $versions, $employees) {
             $row = (array) $entry;
-            $row['payment_reference'] = $entry->payment_id ? DB::table('payments')->where('id', $entry->payment_id)->value('name') : null;
+            $row['payment_reference'] = $payments[$entry->payment_id] ?? null;
+            $row['employee_name'] = $employees[$entry->salesperson_id] ?? null;
+            $row['policy_rate'] = $versions[$entry->version_id]->rate;
+            $row['policy_basis_rule'] = $versions[$entry->version_id]->basis_rule;
             if ($employee !== null) {
                 unset($row['reason'], $row['action_id']);
                 $row['potential_delta'] = null;

@@ -73,6 +73,8 @@ interface Deal {
   discount_percentage: number;
   tax_percentage: number;
   commission_percentage: number;
+  commission_amount?: number|null;
+  commission_ledger_active?: boolean;
   currency?: string;
   total_amount: number;
 }
@@ -716,9 +718,9 @@ const DealDetailPage: React.FC = () => {
                     <h4 className="font-medium text-gray-900 mb-3">Commission Preview</h4>
                     <div className="space-y-3">
                       <div className="flex items-center justify-between"><span className="text-sm text-gray-600">Commission Rate:</span><span className="font-medium">{deal.commission_percentage == null ? 'Not available' : String(deal.commission_percentage)+'%'}</span></div>
-                      <div className="flex items-center justify-between"><span className="text-sm text-gray-600">Total Commission:</span><span className="font-semibold text-green-600">{linked.commissions === null ? 'Not available' : linked.commissions.length === 0 ? 'No commission recorded' : linked.commissions.map(row => row.amount == null ? 'Not available' : formatAmount(Number(row.amount))).join(' / ')}</span></div>
+                      <div className="flex items-center justify-between"><span className="text-sm text-gray-600">Total Commission:</span><span className="font-semibold text-green-600">{deal.commission_ledger_active ? (deal.commission_amount == null ? 'Not available' : formatAmount(deal.commission_amount)) : linked.commissions === null ? 'Not available' : linked.commissions.length === 0 ? 'No commission recorded' : linked.commissions.map(row => row.amount == null ? 'Not available' : formatAmount(Number(row.amount))).join(' / ')}</span></div>
                       <Separator />
-                      {linked.commissions?.map(row => <div key={String(row.id)} className="flex items-center justify-between text-sm"><span className="text-gray-600">{String(row.name)}</span><span className="font-medium">{String(row.status)}</span></div>)}
+                      {linked.commissions?.map(row => <div key={String(row.id)} className="flex items-center justify-between text-sm"><span className="text-gray-600">{String(row.name)}</span><span className="font-medium">{row.commission_ledger_account_id ? 'Receipt-linked (see Commissions)' : String(row.status)}</span></div>)}
                     </div>
                   </div>
                 </div>

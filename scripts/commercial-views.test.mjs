@@ -1,6 +1,16 @@
 import {execFileSync} from 'node:child_process';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {linkedBoothDeal,moneyGroups,totalsLabel,exhibitionProjection,dashboardProjection,dashboardRecords,metricLabel} from '../src/lib/commercialViews.ts';
+import {linkedBoothDeal,moneyGroups,totalsLabel,exhibitionProjection,dashboardProjection,dashboardRecords,metricLabel,dealPricingPreview} from '../src/lib/commercialViews.ts';
+
+test('commission preview uses negotiated net without VAT and retains the legacy basis when inactive',()=>{
+ assert.deepEqual(dealPricingPreview('1000','10','14','5',true),{discount_amount:'100.00',tax_amount:'126.00',total_amount:'1026.00',commission_amount:'45.00'});
+ assert.equal(dealPricingPreview('1000','10','14','5',false).commission_amount,'50.00');
+});
+test('pricing preview uses minor-unit HALF_UP and refuses malformed inputs',()=>{
+ assert.deepEqual(dealPricingPreview('0.05','10','14','50',true),{discount_amount:'0.01',tax_amount:'0.01',total_amount:'0.05',commission_amount:'0.02'});
+ assert.equal(dealPricingPreview('1.005','0','0','5',true),null);
+ assert.equal(dealPricingPreview('100','101','0','5',true),null);
+});
 test('a cancelled historical booth deal cannot replace the live client relationship',()=>{
  const rows=[{id:1,booth_id:'9',stage:'canceled',client_id:71},{id:2,booth_id:'9',stage:'closed_won',client_id:72},{id:3,booth_id:'10',stage:'talking',client_id:73}];
  assert.equal(linkedBoothDeal({id:9},rows).client_id,72);assert.equal(linkedBoothDeal({id:11},rows),undefined);

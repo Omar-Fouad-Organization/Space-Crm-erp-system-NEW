@@ -230,6 +230,10 @@ class CommissionLedgerTest extends TestCase
         $this->assertSame(6000, $b['earned_delta']);
         $this->assertSame(2, DB::table('commission_policy_versions')->where('account_id', $f['account']->id)->count());
         $this->assertSame('10.00', DB::table('commission_ledger_entries')->where('kind', 'accrual')->orderBy('id')->value('earned_delta'));
+        $history = $this->actingAs($this->admin)->getJson('/api/commission-ledger/'.$f['account']->id.'/history')->assertOk()->json('entries');
+        $accruals = collect($history)->where('kind', 'accrual')->values();
+        $this->assertSame(['6.00', '5.00'], $accruals->pluck('policy_rate')->all());
+        $this->assertSame([$this->sales->id, $this->sales->id], $accruals->pluck('salesperson_id')->all());
     }
 
     public function test_recovery_cannot_be_repeated_past_the_actual_clawback(): void
@@ -383,10 +387,30 @@ class CommissionLedgerTest extends TestCase
     {
         $f = $this->fixture('1026', ['base_price' => '1000', 'discount_percentage' => '10', 'tax_percentage' => '14']);
         DB::table('deals')->where('id', $f['deal']['id'])->update(['attributes' => json_encode(['commission_potential' => '9999.00'])]);
+        $this->actingAs($this->admin)->getJson('/api/metadata')->assertOk()->assertJsonPath('features.cash_commissions', true);
         $this->actingAs($this->admin)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '45.00');
         $next = User::factory()->create(['role' => 'sales', 'status' => 'active', 'record_scope' => 'all']);
         app(CrmService::class)->save('deals', [...$this->dealInput($f['deal']['id']), 'salesperson_id' => $next->id], $this->admin, $f['deal']['id']);
         $this->actingAs($next)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonMissingPath('data.commission_potential')->assertJsonMissingPath('data.commission_percentage');
         $this->actingAs($this->sales)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '45.00');
+        config(['commission_ledger.enabled' => false]);
+        $this->actingAs($this->admin)->getJson('/api/metadata')->assertOk()->assertJsonPath('features.cash_commissions', false);
+    }
+
+    public function test_reviewed_future_attribution_preserves_old_lots_and_employee_statement_totals(): void
+    {
+        $f = $this->fixture('1000'); $this->receipt($f, '100');
+        $next = User::factory()->create(['role' => 'sales', 'status' => 'active', 'record_scope' => 'all']);
+        $r = app(CommissionOperations::class)->request(['kind' => 'attribution', 'account_id' => $f['account']->id, 'salesperson_id' => $this->sales->id,
+            'new_salesperson_id' => $next->id, 'reason' => 'Synthetic independently reviewed future attribution', 'idempotency_key' => (string) Str::uuid()], $this->admin);
+        app(CommissionOperations::class)->review($r['id'], ['decision' => 'approved', 'review_note' => 'Past lots remain with original approved employee'], $this->manager);
+        $this->receipt($f, '900');
+        $ledger = app(CommissionLedger::class);
+        $this->assertSame(500, $ledger->balances($f['account']->id, $this->sales->id)['earned_delta']);
+        $this->assertSame(4500, $ledger->balances($f['account']->id, $next->id)['earned_delta']);
+        $this->actingAs($this->sales)->getJson('/api/commission-ledger')->assertOk()->assertJsonPath('totals_by_currency.EGP.potential', '5.00');
+        $this->actingAs($next)->getJson('/api/commission-ledger')->assertOk()->assertJsonPath('totals_by_currency.EGP.potential', '45.00');
+        $this->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '45.00');
+        $this->actingAs($this->admin)->getJson('/api/records/deals/'.$f['deal']['id'])->assertOk()->assertJsonPath('data.commission_potential', '50.00');
     }
 }

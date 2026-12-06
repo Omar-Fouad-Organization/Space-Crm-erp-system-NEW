@@ -1,5 +1,15 @@
 export type ViewRow=Record<string,any>;
 export type MoneyGroups=Record<string,number>|null;
+/** Preview only; Laravel remains authoritative. Mirrors minor-unit HALF_UP pricing. */
+export function dealPricingPreview(base:string,discount:string,tax:string,rate:string,cashPolicy:boolean) {
+ const minor=(s:string)=>{if(!s)return 0n;if(!/^\d+(?:\.\d{0,2})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));};
+ const values=[base,discount,tax,rate].map(minor);if(values.some(v=>v===null))return null;
+ const [b,d,t,r]=values as bigint[];if(d>10000n||t>10000n||r>10000n)return null;
+ const part=(n:bigint,p:bigint)=>(n*p+5000n)/10000n;
+ const money=(n:bigint)=>`${n/100n}.${String(n%100n).padStart(2,'0')}`;
+ const discountAmount=part(b,d),net=b-discountAmount,taxAmount=part(net,t);
+ return {discount_amount:money(discountAmount),tax_amount:money(taxAmount),total_amount:money(net+taxAmount),commission_amount:money(part(cashPolicy?net:b,r))};
+}
 export const sameId=(a:unknown,b:unknown)=>a!=null&&b!=null&&String(a)===String(b);
 export const stage=(d:ViewRow)=>String(d.stage||d.status||'').toLowerCase().replaceAll(' ','_');
 export const openDeal=(d:ViewRow)=>!['closed_won','closed_lost','cancelled','canceled','failed'].includes(stage(d));

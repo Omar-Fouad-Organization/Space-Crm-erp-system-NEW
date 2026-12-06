@@ -117,8 +117,15 @@ class CrmService
                 $commission = DB::table('commissions')->where('deal_id', $row->id)->first();
                 $commissionSubject = $account ? $ledger->version($account)->salesperson_id : ($commission?->salesperson_id ?? $row->salesperson_id);
                 // Never derive a second ceiling from the original React DTO or ancillary attributes.
-                $data['commission_potential'] = $account
-                    ? CommissionMath::money($ledger->balances($account->id)['potential_delta']) : ($commission?->amount ?? '0.00');
+                if ($account) {
+                    $balance = $ledger->balances($account->id);
+                    $potential = $balance['potential_delta'];
+                    if (!app(PermissionPolicy::class)->allows('commissions.view_all', $user) && $commissionSubject === $user->id) {
+                        $own = $ledger->balances($account->id, $user->id);
+                        $potential = $own['earned_delta'] + max(0, $balance['potential_delta'] - $balance['earned_delta']);
+                    }
+                    $data['commission_potential'] = CommissionMath::money($potential);
+                } else $data['commission_potential'] = $commission?->amount ?? '0.00';
             }
             $data['paid_amount'] = $this->decimal(app(WorkflowService::class)->received($row->id));
             $data['credit_amount']=$this->decimal(app(WorkflowService::class)->credit($row->id));

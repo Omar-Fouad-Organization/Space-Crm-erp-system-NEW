@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { dealService, clientService, taskService, expoService } from "@/services/supabaseService";
 import CreateDealDialog from "@/components/forms/CreateDealDialog";
+import {moneyLabel} from '@/lib/commercialViews';
 import ComprehensiveDealForm from "@/components/forms/ComprehensiveDealForm";
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { DeleteConfirmationDialog } from '@/components/ui/DeleteConfirmationDialog';
@@ -1230,12 +1231,12 @@ const Deals = () => {
                           <div>
                             <div className="font-medium">{commission.user_name}</div>
                             <div className="text-sm text-gray-600">
-                              {commission.percentage}% commission
+                              {commission.commission_ledger_account_id ? 'Original ceiling; receipt-linked details in Commissions' : commission.percentage+'% commission'}
                             </div>
                           </div>
                           <div className="text-right">
-                            <div className="font-semibold">{formatAmount(commission.amount)}</div>
-                            <Badge variant="outline">{commission.status}</Badge>
+                            <div className="font-semibold">{moneyLabel(commission.amount, commission.currency ?? selectedDeal.currency)}</div>
+                            <Badge variant="outline">{commission.commission_ledger_account_id ? 'Receipt-linked' : commission.status}</Badge>
                           </div>
                         </div>
                       ))}
