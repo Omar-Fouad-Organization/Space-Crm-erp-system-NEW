@@ -26,6 +26,9 @@ class AccountingController extends Controller
 
     public function configure(int $entity, string $kind, Request $request, AccountingLedger $ledger)
     {
+        if ($kind === 'tax_code_versions') {
+            return response()->json(['id' => app(\App\Services\AccountingGovernance::class)->taxDraft($entity, $request->all(), $request->user())], 201);
+        }
         if ($kind === 'chart-proposal') {
             abort_if(count($request->all()) > 0, 422);
             $ledger->installChart($entity, $request->user());
@@ -41,9 +44,39 @@ class AccountingController extends Controller
         return response()->json(['status' => 'approved']);
     }
 
+    public function tax(int $entity, int $tax, Request $request)
+    {
+        abort_if(count($request->all()) > 0, 422);
+        app(\App\Services\AccountingGovernance::class)->approve($entity, $tax, 'tax', $request->user());
+        return response()->json(['status' => 'approved']);
+    }
+
+    public function reject(int $entity, int $journal, Request $request, AccountingLedger $ledger)
+    {
+        $ledger->reject($entity, $journal, $request->all(), $request->user());
+        return response()->json($ledger->journal($entity, $journal, $request->user()));
+    }
+
+    public function correct(int $entity, int $journal, Request $request, AccountingLedger $ledger)
+    {
+        return response()->json(['id' => $ledger->correct($entity, $journal, $request->all(), $request->user())], 201);
+    }
+
     public function draft(int $entity, Request $request, AccountingLedger $ledger)
     {
         return response()->json(['id' => $ledger->draft($entity, $request->all(), $request->user())], 201);
+    }
+
+    public function sales(int $entity, int $deal, Request $request, \App\Services\AccountingSalesBridge $bridge)
+    {
+        return response()->json($bridge->preview($entity, $deal, $request->user()));
+    }
+
+    public function captureSales(int $entity, int $deal, Request $request, \App\Services\AccountingSalesBridge $bridge)
+    {
+        abort_if(array_diff(array_keys($request->all()), ['source_sha256']), 422);
+        $v = $request->validate(['source_sha256' => 'required|string|regex:/^[a-f0-9]{64}$/D']);
+        return response()->json(['id' => $bridge->capture($entity, $deal, $v['source_sha256'], $request->user()), 'gl_posted' => false], 201);
     }
 
     public function transition(int $entity, int $journal, string $action, Request $request, AccountingLedger $ledger)

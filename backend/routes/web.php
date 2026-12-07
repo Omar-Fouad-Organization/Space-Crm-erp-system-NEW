@@ -10,6 +10,11 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/memberships', [$c, 'membership'])->whereNumber('entity');
     Route::post('{entity}/configuration/{kind}', [$c, 'configure'])->whereNumber('entity');
     Route::post('{entity}/policies/{policy}/approve', [$c, 'policy'])->whereNumber(['entity', 'policy']);
+    Route::post('{entity}/tax-versions/{tax}/approve', [$c, 'tax'])->whereNumber(['entity', 'tax']);
+    Route::post('{entity}/journals/{journal}/reject', [$c, 'reject'])->whereNumber(['entity', 'journal']);
+    Route::post('{entity}/journals/{journal}/correction', [$c, 'correct'])->whereNumber(['entity', 'journal']);
+    Route::get('{entity}/sales/{deal}', [$c, 'sales'])->whereNumber(['entity', 'deal']);
+    Route::post('{entity}/sales/{deal}/snapshots', [$c, 'captureSales'])->whereNumber(['entity', 'deal']);
     Route::post('{entity}/journals', [$c, 'draft'])->whereNumber('entity');
     Route::get('{entity}/journals/{journal}', [$c, 'journal'])->whereNumber(['entity', 'journal']);
     Route::post('{entity}/journals/{journal}/{action}', [$c, 'transition'])->whereNumber(['entity', 'journal'])->whereIn('action', ['submit', 'approve', 'post']);

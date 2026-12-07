@@ -30,3 +30,6 @@ PROPOSED for finance-owner review; not an approved production posting policy. Al
 | Capital/loan/distribution | Reviewed agreement/classification | Bank / borrowing / distribution-equity | Capital or borrowing / Bank | Never sales revenue or operating expense for principal. |
 | Budget/forecast/PO commitment | Approved planning version | None | None | Forecast import/reallocation has no GL effect; invoice reduces commitment. |
 | FX revaluation/tax/year-end close | Approved rates/policy/open close-run | Approved mapped accounts | Approved mapped accounts | Versioned idempotent run; no unexplained rounding plug. |
+
+## Implemented sales review boundary
+Sales reconciliation and review snapshot capture: **no debit / no credit / no posting event**. Existing invoice references are not issued invoices, recorded cheques/cards/transfers are not proof of cleared funds, and approved legacy refunds are shown separately rather than reclassified as executed refunds. The new bridge therefore refuses implicit GL conversion. This intentionally leaves the issued-document and settlement posting rows in the matrix pending implementation and reviewed source contracts.

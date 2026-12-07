@@ -34,14 +34,18 @@ class AccountingConcurrencyTest extends TestCase
             'DB_DATABASE' => 'space_crm_test', 'DB_USERNAME' => $db['username'], 'DB_PASSWORD' => $db['password'], 'CACHE_STORE' => 'array'];
         $workers = []; $connections = []; $results = [];
         try {
-            foreach ($commands as $command) {
+            foreach ($commands as $index => $command) {
                 $p = new Process([PHP_BINARY, base_path('tests/Support/accounting-worker.php')], base_path(), $env);
-                $p->setInput(json_encode(['barrier' => $barrier, ...$command], JSON_THROW_ON_ERROR)); $p->setTimeout(45); $p->start(); $workers[] = $p;
+                $p->setInput(json_encode(['barrier' => $barrier, 'worker_index' => $index, ...$command], JSON_THROW_ON_ERROR)); $p->setTimeout(45); $p->start(); $workers[] = $p;
             }
             foreach ($workers as $p) {
                 $c = stream_socket_accept($server, 20); $this->assertNotFalse($c); stream_set_timeout($c, 10);
-                $this->assertSame("ready\n", fgets($c)); $connections[] = $c;
+                $ready = trim(fgets($c)); $this->assertMatchesRegularExpression('/^ready:[0-9]+$/D', $ready);
+                $index = (int) substr($ready, 6);
+                $this->assertArrayHasKey($index, $workers); $this->assertArrayNotHasKey($index, $connections);
+                $connections[$index] = $c;
             }
+            ksort($connections);
             foreach ($connections as $index => $c) {
                 fwrite($c, "go\n");
                 if ($ordered) { $workers[$index]->wait(); }
@@ -63,7 +67,7 @@ class AccountingConcurrencyTest extends TestCase
         $reviewer = User::factory()->create(['role' => 'super_admin', 'status' => 'active']); $l = app(AccountingLedger::class);
         $entity = $l->createEntity(['code' => 'RACE', 'name' => 'Synthetic concurrent ledger', 'finance_owner_id' => $reviewer->id], $maker);
         $period = $l->configure($entity, 'periods', ['name' => 'Synthetic period', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], $maker);
-        $policy = $l->configure($entity, 'policies', ['framework' => 'Synthetic concurrency policy', 'effective_from' => '2026-01-01', 'effective_to' => '2026-12-31',
+        $policy = $l->configure($entity, 'policies', ['framework' => 'Synthetic concurrency policy', 'effective_from' => '2026-01-01', 'effective_to' => null,
             'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic performance evidence', 'commission_cost' => 'expense']], $maker);
         $l->approvePolicy($entity, $policy, $reviewer);
         $accounts = [];
@@ -109,5 +113,39 @@ class AccountingConcurrencyTest extends TestCase
         ], true));
         $this->assertSame('approved', DB::table('accounting_journals')->find($fourth)->status);
         $this->assertFalse(DB::table('accounting_outbox')->where('journal_id', $fourth)->exists());
+        $futurePeriod = $l->configure($entity, 'periods', ['name' => 'Synthetic future race period', 'starts_on' => '2090-01-01', 'ends_on' => '2090-12-31'], $maker);
+        $stale = $l->draft($entity, ['command_key' => (string) Str::uuid(), 'period_id' => $futurePeriod, 'policy_id' => $policy,
+            'document_date' => '2090-01-01', 'accounting_date' => '2090-01-01', 'source_reference' => 'Synthetic old-policy race',
+            'description' => 'Synthetic policy selection after approval wait', 'lines' => [
+                ['account_id' => $accounts[0], 'debit' => '0.01', 'credit' => '0'], ['account_id' => $accounts[1], 'debit' => '0', 'credit' => '0.01']]], $maker);
+        $l->transition($entity, $stale, 'submit', $maker); $l->transition($entity, $stale, 'approve', $reviewer);
+        $successor = $l->configure($entity, 'policies', ['framework' => 'Synthetic first future policy', 'effective_from' => '2090-01-01',
+            'supersedes_id' => $policy, 'change_reason' => 'Synthetic policy approval precedes waiting post',
+            'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic future policy evidence', 'commission_cost' => 'expense']], $maker);
+        $this->assertSame(['version_approved', 'blocked'], $this->race([
+            [...$command, 'action' => 'approve_policy', 'actor' => $reviewer->id, 'version_id' => $successor],
+            [...$command, 'journal' => $stale],
+        ], true));
+        $this->assertSame('approved', DB::table('accounting_journals')->find($stale)->status);
+        $this->assertFalse(DB::table('accounting_outbox')->where('journal_id', $stale)->exists());
+        $candidates = [];
+        foreach (['A', 'B'] as $suffix) {
+            $candidates[] = $l->configure($entity, 'policies', ['framework' => 'Synthetic prospective policy '.$suffix,
+                'effective_from' => '2091-01-01', 'effective_to' => null, 'supersedes_id' => $successor,
+                'change_reason' => 'Synthetic competing independent policy approvals',
+                'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic prospective evidence', 'commission_cost' => 'expense']], $maker);
+        }
+        $results = $this->race(array_map(fn ($id) => [...$command, 'action' => 'approve_policy', 'actor' => $reviewer->id, 'version_id' => $id], $candidates));
+        sort($results); $this->assertSame(['blocked', 'version_approved'], $results);
+        $this->assertSame(1, DB::table('accounting_policy_versions')->whereIn('id', $candidates)->where('status', 'approved')->count());
+        $g = app(\App\Services\AccountingGovernance::class);
+        $taxInput = ['code' => 'RACE_TAX', 'name' => 'Synthetic tax', 'treatment' => 'zero', 'rate' => '0', 'input_recoverable' => false,
+            'effective_from' => '2026-01-01', 'change_reason' => 'Synthetic tax settings for race testing'];
+        $tax = $g->taxDraft($entity, $taxInput, $maker); $g->approve($entity, $tax, 'tax', $reviewer);
+        $taxes = [];
+        foreach (['A', 'B'] as $suffix) { $taxes[] = $g->taxDraft($entity, [...$taxInput, 'name' => 'Synthetic '.$suffix, 'effective_from' => '2090-01-01', 'supersedes_id' => $tax], $maker); }
+        $results = $this->race(array_map(fn ($id) => [...$command, 'action' => 'approve_tax', 'actor' => $reviewer->id, 'version_id' => $id], $taxes));
+        sort($results); $this->assertSame(['blocked', 'version_approved'], $results);
+        $this->assertSame(1, DB::table('accounting_tax_code_versions')->whereIn('id', $taxes)->where('status', 'approved')->count());
     }
 }

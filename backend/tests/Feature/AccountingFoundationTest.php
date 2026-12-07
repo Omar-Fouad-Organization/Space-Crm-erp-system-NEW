@@ -251,6 +251,128 @@ class AccountingFoundationTest extends TestCase
         $this->postJson($url, [...$input, 'access' => true, 'role' => 'super_admin'])->assertUnprocessable();
     }
 
+    public function test_tax_versions_require_independent_approval_and_preserve_original_effectivity(): void
+    {
+        $this->travelTo(new \Carbon\CarbonImmutable('2026-12-08 12:00:00', 'Africa/Cairo'));
+        $g = app(\App\Services\AccountingGovernance::class);
+        $input = ['code' => 'SYNTH_TAX', 'name' => 'Synthetic test tax, not a statutory rate', 'treatment' => 'standard', 'rate' => '14.00000000',
+            'input_recoverable' => true, 'effective_from' => '2026-01-01', 'effective_to' => null, 'change_reason' => 'Synthetic reviewed tax assumption only'];
+        $url = '/api/accounting/'.$this->entity.'/configuration/tax_code_versions';
+        $first = $this->actingAs($this->maker)->postJson($url, $input)->assertCreated()->json('id');
+        $approve = '/api/accounting/'.$this->entity.'/tax-versions/'.$first.'/approve';
+        $this->postJson($approve)->assertForbidden();
+        $this->actingAs($this->reviewer)->postJson($approve)->assertOk();
+        $original = DB::table('accounting_tax_code_versions')->find($first);
+        $next = $g->taxDraft($this->entity, [...$input, 'rate' => '15', 'effective_from' => '2026-12-15', 'supersedes_id' => $first], $this->maker);
+        $g->approve($this->entity, $next, 'tax', $this->reviewer);
+        $this->assertSame($first, $g->effective('tax', $this->entity, '2026-12-14', 'SYNTH_TAX')->id);
+        $this->assertSame($next, $g->effective('tax', $this->entity, '2026-12-15', 'SYNTH_TAX')->id);
+        $this->assertEquals($original, DB::table('accounting_tax_code_versions')->find($first));
+        $this->actingAs($this->maker)->postJson($url, [...$input, 'rate' => 14])->assertUnprocessable();
+        $this->postJson($url, [...$input, 'treatment' => 'exempt'])->assertUnprocessable();
+        $this->postJson($url, [...$input, 'rate' => '101'])->assertUnprocessable();
+        $this->postJson($url, [...$input, 'code' => 'ZERO_REVIEW', 'input_recoverable' => true, 'treatment' => 'zero', 'rate' => '0'])->assertCreated();
+        $overlap = $g->taxDraft($this->entity, $input, $this->maker);
+        $this->actingAs($this->reviewer)->postJson('/api/accounting/'.$this->entity.'/tax-versions/'.$overlap.'/approve')->assertUnprocessable();
+        $self = $g->taxDraft($this->entity, [...$input, 'code' => 'SELF'], $this->reviewer);
+        $this->postJson('/api/accounting/'.$this->entity.'/tax-versions/'.$self.'/approve')->assertUnprocessable();
+        $this->expectException(QueryException::class);
+        DB::table('accounting_tax_code_versions')->where('id', $first)->update(['rate' => '1']);
+    }
+
+    public function test_prospective_policy_successor_blocks_old_version_without_rewriting_history(): void
+    {
+        $this->travelTo(new \Carbon\CarbonImmutable('2026-12-08 12:00:00', 'Africa/Cairo'));
+        $original = DB::table('accounting_policy_versions')->find($this->policy);
+        $new = $this->ledger->configure($this->entity, 'policies', ['framework' => 'Synthetic future reviewed policy', 'effective_from' => '2026-12-15',
+            'effective_to' => null, 'supersedes_id' => $this->policy, 'change_reason' => 'Synthetic prospective recognition clarification',
+            'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic future performance documentation', 'commission_cost' => 'expense']], $this->maker);
+        $this->ledger->approvePolicy($this->entity, $new, $this->reviewer);
+        $this->assertEquals($original, DB::table('accounting_policy_versions')->find($this->policy));
+        $this->assertSame($this->policy, app(\App\Services\AccountingGovernance::class)->effective('policy', $this->entity, '2026-12-14')->id);
+        $input = $this->input(['accounting_date' => '2026-12-15']);
+        $id = $this->ledger->draft($this->entity, $input, $this->maker);
+        $this->ledger->transition($this->entity, $id, 'submit', $this->maker); $this->ledger->transition($this->entity, $id, 'approve', $this->reviewer);
+        $this->actingAs($this->maker)->postJson('/api/accounting/'.$this->entity.'/journals/'.$id.'/post')->assertUnprocessable();
+        $good = $this->ledger->draft($this->entity, $this->input(['policy_id' => $new, 'accounting_date' => '2026-12-15']), $this->maker);
+        $this->ledger->transition($this->entity, $good, 'submit', $this->maker); $this->ledger->transition($this->entity, $good, 'approve', $this->reviewer);
+        $this->ledger->transition($this->entity, $good, 'post', $this->maker);
+        $this->assertSame(1, DB::table('accounting_outbox')->count());
+    }
+
+    public function test_rejection_and_linked_correction_replay_preserve_review_history(): void
+    {
+        $id = $this->ledger->draft($this->entity, $this->input(), $this->maker);
+        $this->ledger->transition($this->entity, $id, 'submit', $this->maker);
+        $url = '/api/accounting/'.$this->entity.'/journals/'.$id;
+        $reason = ['reason' => 'Synthetic reviewer requires a corrected description'];
+        $this->actingAs($this->maker)->postJson($url.'/reject', $reason)->assertUnprocessable();
+        $this->actingAs($this->reviewer)->postJson($url.'/reject', $reason)->assertOk()->assertJsonPath('data.status', 'rejected');
+        $this->postJson($url.'/reject', $reason)->assertOk();
+        $this->postJson($url.'/reject', ['reason' => 'Different reason must not replace original'])->assertConflict();
+        $original = DB::table('accounting_journals')->find($id);
+        $unrelated = $this->input(['description' => 'Synthetic unrelated draft must never be relinked']);
+        $this->ledger->draft($this->entity, $unrelated, $this->maker);
+        $this->actingAs($this->maker)->postJson($url.'/correction', $unrelated)->assertConflict();
+        $input = $this->input(['description' => 'Synthetic corrected independently reviewed description']);
+        $new = $this->actingAs($this->maker)->postJson($url.'/correction', $input)->assertCreated()->json('id');
+        $this->postJson($url.'/correction', $input)->assertCreated()->assertJsonPath('id', $new);
+        $this->postJson($url.'/correction', [...$input, 'command_key' => (string) Str::uuid()])->assertConflict();
+        $this->ledger->transition($this->entity, $new, 'submit', $this->maker);
+        $this->ledger->transition($this->entity, $new, 'approve', $this->reviewer); $this->ledger->transition($this->entity, $new, 'post', $this->maker);
+        $this->assertEquals($original, DB::table('accounting_journals')->find($id));
+        $this->assertSame($id, DB::table('accounting_journals')->find($new)->corrects_id);
+        $this->assertSame(1, DB::table('accounting_outbox')->count());
+        $this->assertSame(1, DB::table('accounting_audit_events')->where('action', 'journal.rejected')->count());
+        $this->expectException(QueryException::class);
+        DB::table('accounting_journals')->where('id', $id)->update(['description' => 'Overwrite rejected history']);
+    }
+
+    public function test_previous_version_snapshot_hash_remains_compatible_for_ordinary_journals(): void
+    {
+        $id = $this->ledger->draft($this->entity, $this->input(), $this->maker);
+        $j = DB::table('accounting_journals')->find($id);
+        $header = [];
+        foreach (['entity_id', 'period_id', 'policy_id', 'currency', 'document_date', 'accounting_date', 'exhibition_id', 'source_type', 'source_reference', 'description', 'reverses_id'] as $field) {
+            $header[$field] = $j->$field;
+        }
+        $lines = DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->get(['line_number', 'account_id', 'debit_minor', 'credit_minor', 'cost_center_id', 'description'])->all();
+        $previousHash = hash('sha256', json_encode([$header, $lines], JSON_THROW_ON_ERROR));
+        $this->ledger->transition($this->entity, $id, 'submit', $this->maker);
+        $this->assertSame($previousHash, DB::table('accounting_journals')->find($id)->snapshot_sha256);
+        $this->ledger->transition($this->entity, $id, 'approve', $this->reviewer); $this->ledger->transition($this->entity, $id, 'post', $this->maker);
+        $this->assertSame($previousHash, DB::table('accounting_journals')->find($id)->snapshot_sha256);
+    }
+
+    public function test_sales_bridge_reconciles_sources_without_issuing_or_posting_and_snapshots_replay(): void
+    {
+        $fixture = ['clients' => ['name' => 'Synthetic sales source', 'contact_person' => 'Synthetic contact', 'email' => 'source@example.test', 'type' => 'exhibitor', 'status' => 'active'],
+            'exhibitions' => ['name' => 'Synthetic integration expo', 'start_date' => '2027-01-01', 'end_date' => '2027-01-03', 'location' => 'Synthetic', 'currency' => 'EGP', 'status' => 'planning']];
+        $ids = []; foreach ($fixture as $table => $data) { $ids[$table] = DB::table($table)->insertGetId([...$data, 'created_by' => $this->maker->id, 'created_at' => now(), 'updated_at' => now()]); }
+        $deal = DB::table('deals')->insertGetId(['name' => 'Synthetic sales reconciliation', 'client_id' => $ids['clients'], 'exhibition_id' => $ids['exhibitions'],
+            'salesperson_id' => $this->maker->id, 'type' => 'booth', 'currency' => 'EGP', 'amount' => '1140.00', 'base_price' => '1000.00', 'tax_percentage' => '14',
+            'discount_percentage' => '0', 'commission_percentage' => '5', 'status' => 'closed_won', 'created_by' => $this->maker->id, 'created_at' => now(), 'updated_at' => now()]);
+        foreach (['A', 'B'] as $ref) { DB::table('invoices')->insert(['name' => 'Synthetic '.$ref, 'deal_id' => $deal, 'due_date' => '2027-01-01', 'created_by' => $this->maker->id]); }
+        $schedule = DB::table('payment_schedules')->insertGetId(['name' => 'Synthetic schedule', 'deal_id' => $deal, 'amount' => '1140.00', 'due_date' => '2027-01-01', 'created_by' => $this->maker->id]);
+        DB::table('payments')->insert(['name' => 'Synthetic pending cheque', 'payment_schedule_id' => $schedule, 'amount' => '100.00', 'paid_date' => '2026-12-08', 'method' => 'cheque', 'created_by' => $this->maker->id]);
+        $url = '/api/accounting/'.$this->entity.'/sales/'.$deal;
+        $before = DB::table('deals')->find($deal);
+        $result = $this->actingAs($this->maker)->getJson($url)->assertOk()->assertJsonPath('posting_supported', false)
+            ->assertJsonPath('source.contract.gross', '1140.00')->assertJsonPath('source.contract.net', '1000.00')->assertJsonPath('source.recorded_payment_total', '100.00')->json();
+        $hash = ['source_sha256' => $result['source_sha256']];
+        $id = $this->postJson($url.'/snapshots', $hash)->assertCreated()->assertJsonPath('gl_posted', false)->json('id');
+        $this->postJson($url.'/snapshots', $hash)->assertCreated()->assertJsonPath('id', $id);
+        DB::table('payments')->where('payment_schedule_id', $schedule)->update(['amount' => '101.00']);
+        $this->postJson($url.'/snapshots', $hash)->assertConflict();
+        $this->assertSame(0, DB::table('accounting_journals')->count());
+        $this->assertSame(0, DB::table('accounting_outbox')->count());
+        $this->assertSame(1, DB::table('accounting_sales_snapshots')->count());
+        $this->assertEquals($before, DB::table('deals')->find($deal));
+        $outsider = User::factory()->create(['role' => 'finance', 'status' => 'active', 'record_scope' => 'own', 'all_exhibitions' => false]);
+        $this->ledger->membership($this->entity, ['user_id' => $outsider->id, 'access' => true, 'reason' => 'Synthetic scoped integration reviewer'], $this->maker);
+        $this->actingAs($outsider)->getJson($url)->assertNotFound();
+    }
+
     public function test_disabled_accounting_is_discoverable_but_cannot_write_or_leak_entities(): void
     {
         $this->getJson('/api/accounting')->assertUnauthorized();

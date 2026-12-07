@@ -154,9 +154,13 @@ class AccountingLedger
                 $table = 'accounting_periods';
             } elseif ($kind === 'policies') {
                 $v = $this->validate($input, ['framework' => 'required|string|min:3|max:255', 'effective_from' => 'required|date_format:Y-m-d',
-                    'effective_to' => 'nullable|date_format:Y-m-d|after_or_equal:effective_from', 'rules' => 'required|array:rounding,recognition,commission_cost',
+                    'effective_to' => 'nullable|date_format:Y-m-d|after_or_equal:effective_from', 'supersedes_id' => 'nullable|integer', 'change_reason' => 'nullable|string|min:8|max:2000', 'rules' => 'required|array:rounding,recognition,commission_cost',
                     'rules.rounding' => 'required|in:HALF_UP', 'rules.recognition' => 'required|string|min:8|max:2000', 'rules.commission_cost' => 'required|in:expense,deferred_cost']);
                 $v['rules'] = json_encode($v['rules'], JSON_THROW_ON_ERROR);
+                if (!empty($v['supersedes_id'])) {
+                    abort_unless(DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['supersedes_id'])->where('status', 'approved')->exists(),
+                        422, 'The predecessor must be an approved policy in this entity.');
+                }
                 $v['version'] = (int) DB::table('accounting_policy_versions')->where('entity_id', $entity)->max('version') + 1;
                 $v['created_by'] = $actor->id; $table = 'accounting_policy_versions';
             } elseif ($kind === 'cost_centers') {
@@ -177,19 +181,7 @@ class AccountingLedger
 
     public function approvePolicy(int $entity, int $id, object $actor): void
     {
-        $e = $this->entity($entity, $actor, 'policy_approve');
-        abort_unless((int) $e->finance_owner_id === (int) $actor->id, 403, 'Only the designated finance owner can approve the accounting policy.');
-        DB::transaction(function () use ($entity, $id, $actor) {
-            $this->lockEntity($entity, $actor);
-            $p = DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $id)->lockForUpdate()->first();
-            abort_unless($p, 404); abort_unless($p->status === 'draft' && (int) $p->created_by !== (int) $actor->id, 422, 'Independent draft policy approval is required.');
-            $overlap = DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('status', 'approved')
-                ->where('effective_from', '<=', $p->effective_to ?? '9999-12-31')
-                ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $p->effective_from))->exists();
-            abort_if($overlap, 422, 'Approved policy effective dates cannot overlap; use a reviewed future version.');
-            DB::table('accounting_policy_versions')->where('id', $id)->update(['status' => 'approved', 'approved_by' => $actor->id, 'approved_at' => now()]);
-            $this->audit($entity, $actor, 'policy.approved', $id);
-        });
+        app(AccountingGovernance::class)->approve($entity, $id, 'policy', $actor);
     }
 
     public static function minor(mixed $amount): int
@@ -203,6 +195,8 @@ class AccountingLedger
     private function snapshot(object $journal): string
     {
         $fields = ['entity_id', 'period_id', 'policy_id', 'currency', 'document_date', 'accounting_date', 'exhibition_id', 'source_type', 'source_reference', 'description', 'reverses_id'];
+        // Preserve hashes created by the previous foundation version exactly.
+        if (($journal->corrects_id ?? null) !== null) { $fields[] = 'corrects_id'; }
         $header = []; foreach ($fields as $field) { $header[$field] = $journal->$field; }
         $lines = DB::table('accounting_journal_lines')->where('journal_id', $journal->id)->orderBy('line_number')
             ->get(['line_number', 'account_id', 'debit_minor', 'credit_minor', 'cost_center_id', 'description'])->all();
@@ -301,6 +295,7 @@ class AccountingLedger
                 $policy = DB::table('accounting_policy_versions')->find($j->policy_id);
                 abort_unless($policy->status === 'approved' && $j->accounting_date >= $policy->effective_from
                     && (!$policy->effective_to || $j->accounting_date <= $policy->effective_to), 422, 'An approved effective accounting policy is required.');
+                abort_unless((int) (app(AccountingGovernance::class)->effective('policy', $entity, $j->accounting_date)?->id ?? 0) === (int) $j->policy_id, 422, 'Choose the currently effective policy version for this accounting date.');
                 $changes += ['status' => 'posted', 'posted_by' => $actor->id, 'posted_at' => now()];
                 DB::table('accounting_outbox')->insert(['journal_id' => $id, 'event_key' => 'journal.posted:'.$entity.':'.$id,
                     'kind' => 'journal.posted', 'payload' => json_encode(['journal_id' => $id, 'snapshot_sha256' => $hash], JSON_THROW_ON_ERROR), 'created_at' => now()]);
@@ -328,7 +323,7 @@ class AccountingLedger
             $result['memberships'] = DB::table('accounting_entity_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
                 ->where('m.entity_id', $entity)->orderBy('u.name')->get(['m.id', 'm.user_id', 'u.name', 'u.status', 'm.created_at']);
         }
-        foreach (['accounts', 'periods', 'policy_versions'] as $table) {
+        foreach (['accounts', 'periods', 'policy_versions', 'tax_code_versions'] as $table) {
             $result[$table] = DB::table('accounting_'.$table)->where('entity_id', $entity)->orderBy('id')->limit(1000)->get();
         }
         $result['journals'] = $this->scopedJournals($entity, $actor)->orderByDesc('id')->limit(100)->get();
@@ -359,6 +354,47 @@ class AccountingLedger
         $journal = $this->scopedJournals($entity, $actor)->where('id', $id)->first();
         abort_unless($journal, 404);
         return ['data' => $journal, 'lines' => DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->get()];
+    }
+
+    public function reject(int $entity, int $id, array $input, object $actor): void
+    {
+        $this->entity($entity, $actor, 'approve');
+        $v = $this->validate($input, ['reason' => 'required|string|min:8|max:2000']);
+        DB::transaction(function () use ($entity, $id, $v, $actor) {
+            $this->lockEntity($entity, $actor);
+            $j = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
+            abort_unless($j, 404); $this->exhibition($j->exhibition_id, $actor);
+            if ($j->status === 'rejected') {
+                abort_unless((int) $j->rejected_by === (int) $actor->id && $j->rejection_reason === $v['reason'], 409, 'Rejection history already exists.'); return;
+            }
+            abort_unless($j->status === 'submitted' && (int) $j->created_by !== (int) $actor->id, 422, 'A different reviewer may reject a submitted journal.');
+            abort_unless(hash_equals($j->snapshot_sha256 ?? '', $this->snapshot($j)), 409, 'The submitted snapshot changed.');
+            DB::table('accounting_journals')->where('id', $id)->update(['status' => 'rejected', 'rejected_by' => $actor->id,
+                'rejected_at' => now(), 'rejection_reason' => $v['reason'], 'updated_at' => now()]);
+            $this->audit($entity, $actor, 'journal.rejected', $id, ['reason' => $v['reason'], 'snapshot_sha256' => $j->snapshot_sha256]);
+        });
+    }
+
+    public function correct(int $entity, int $id, array $input, object $actor): int
+    {
+        $this->entity($entity, $actor, 'prepare');
+        return DB::transaction(function () use ($entity, $id, $input, $actor) {
+            $this->lockEntity($entity, $actor);
+            $original = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
+            abort_unless($original && $original->status === 'rejected', 404);
+            $this->exhibition($original->exhibition_id, $actor);
+            abort_unless((int) ($input['exhibition_id'] ?? 0) === (int) ($original->exhibition_id ?? 0), 422, 'A correction retains the original exhibition.');
+            $prior = DB::table('accounting_journals')->where('corrects_id', $id)->lockForUpdate()->first();
+            abort_if($prior && $prior->command_key !== ($input['command_key'] ?? null), 409, 'A linked correction already exists.');
+            abort_if(!$prior && DB::table('accounting_journals')->where('entity_id', $entity)->where('command_key', $input['command_key'] ?? '')->exists(),
+                409, 'A correction requires a new command key; an existing draft cannot be relinked.');
+            $new = $this->draft($entity, $input, $actor);
+            if (!$prior) {
+                DB::table('accounting_journals')->where('id', $new)->update(['corrects_id' => $id, 'source_type' => 'manual_correction']);
+                $this->audit($entity, $actor, 'journal.correction_prepared', $new, ['original_journal_id' => $id, 'rejected_snapshot' => $original->snapshot_sha256]);
+            }
+            return $new;
+        });
     }
 
     public function reverse(int $entity, int $id, array $input, object $actor): int

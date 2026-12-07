@@ -17,12 +17,18 @@ $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
 DB::table('accounting_journals')->get();
 DB::table('accounting_entity_memberships')->get();
+DB::table('accounting_policy_versions')->get();
+DB::table('accounting_tax_code_versions')->get();
 $barrier = stream_socket_client($input['barrier'], $errno, $message, 15);
 if (!$barrier) { throw new RuntimeException('Accounting test barrier unavailable.'); }
-stream_set_timeout($barrier, 20); fwrite($barrier, "ready\n");
+stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index']."\n");
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Accounting barrier did not release.'); }
 try {
-    if ($input['action'] === 'revoke') {
+    if (in_array($input['action'], ['approve_policy', 'approve_tax'], true)) {
+        $kind = $input['action'] === 'approve_policy' ? 'policy' : 'tax';
+        app(\App\Services\AccountingGovernance::class)->approve($input['entity'], $input['version_id'], $kind, $actor);
+        DB::commit(); echo 'version_approved';
+    } elseif ($input['action'] === 'revoke') {
         app(AccountingLedger::class)->membership($input['entity'], ['user_id' => $input['target'], 'access' => false, 'reason' => 'Synthetic concurrent entity access revocation'], $actor);
         DB::commit(); echo 'revoked';
     } elseif ($input['action'] === 'close') {
