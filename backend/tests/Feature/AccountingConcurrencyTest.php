@@ -26,7 +26,7 @@ class AccountingConcurrencyTest extends TestCase
         \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
     }
 
-    private function race(array $commands): array
+    private function race(array $commands, bool $ordered = false): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);
         $barrier = 'tcp://'.stream_socket_get_name($server, false); $db = config('database.connections.mysql');
@@ -42,7 +42,10 @@ class AccountingConcurrencyTest extends TestCase
                 $c = stream_socket_accept($server, 20); $this->assertNotFalse($c); stream_set_timeout($c, 10);
                 $this->assertSame("ready\n", fgets($c)); $connections[] = $c;
             }
-            foreach ($connections as $c) { fwrite($c, "go\n"); }
+            foreach ($connections as $index => $c) {
+                fwrite($c, "go\n");
+                if ($ordered) { $workers[$index]->wait(); }
+            }
             foreach ($workers as $p) {
                 $p->wait(); $this->assertSame(0, $p->getExitCode(), $p->getErrorOutput()); $results[] = trim($p->getOutput());
             }
@@ -85,5 +88,26 @@ class AccountingConcurrencyTest extends TestCase
         $this->assertSame($results[0] === 'posted' ? 'posted' : 'approved', DB::table('accounting_journals')->find($second)->status);
         $this->assertSame($results[0] === 'posted' ? 2 : 1, DB::table('accounting_outbox')->count());
         $this->assertTrue($l->trialBalance($entity, $maker)['balanced']);
+        $l->periodLock($entity, $period, ['status' => 'open', 'reason' => 'Synthetic reviewer opens next race'], $reviewer);
+        $finance = User::factory()->create(['role' => 'finance', 'status' => 'active', 'record_scope' => 'all', 'all_exhibitions' => true]);
+        $l->membership($entity, ['user_id' => $finance->id, 'access' => true, 'reason' => 'Synthetic race access assignment'], $maker);
+        $third = $prepare();
+        $results = $this->race([[...$command, 'actor' => $finance->id, 'journal' => $third],
+            [...$command, 'action' => 'revoke', 'target' => $finance->id]]);
+        $this->assertSame('revoked', $results[1]);
+        $this->assertContains($results[0], ['posted', 'blocked']);
+        $this->assertSame($results[0] === 'posted' ? 'posted' : 'approved', DB::table('accounting_journals')->find($third)->status);
+        $this->assertFalse(DB::table('accounting_entity_memberships')->where('entity_id', $entity)->where('user_id', $finance->id)->exists());
+        $this->actingAs($finance)->postJson('/api/accounting/'.$entity.'/journals/'.$third.'/post')->assertNotFound();
+        $l->membership($entity, ['user_id' => $finance->id, 'access' => true, 'reason' => 'Synthetic deterministic stale snapshot assignment'], $maker);
+        $fourth = $prepare();
+        // Both transactions have read membership before the revoker commits. Release
+        // posting only after revocation to prove a repeatable-read snapshot cannot win.
+        $this->assertSame(['revoked', 'blocked'], $this->race([
+            [...$command, 'action' => 'revoke', 'target' => $finance->id],
+            [...$command, 'actor' => $finance->id, 'journal' => $fourth],
+        ], true));
+        $this->assertSame('approved', DB::table('accounting_journals')->find($fourth)->status);
+        $this->assertFalse(DB::table('accounting_outbox')->where('journal_id', $fourth)->exists());
     }
 }

@@ -227,6 +227,30 @@ class AccountingFoundationTest extends TestCase
         $this->assertSame(1, DB::table('accounting_audit_events')->where('action', 'period.open')->count());
     }
 
+    public function test_membership_grants_revoke_access_without_granting_roles_or_leaking_staff(): void
+    {
+        $finance = User::factory()->create(['role' => 'finance', 'status' => 'active', 'record_scope' => 'own', 'all_exhibitions' => false]);
+        $url = '/api/accounting/'.$this->entity.'/memberships';
+        $input = ['user_id' => $finance->id, 'access' => true, 'reason' => 'Synthetic approved entity assignment'];
+        $this->actingAs($finance)->getJson('/api/accounting?entity_id='.$this->entity)->assertNotFound();
+        $this->postJson($url, $input)->assertForbidden();
+        $this->actingAs($this->maker)->postJson($url, $input)->assertOk();
+        $this->postJson($url, $input)->assertOk();
+        $this->assertSame(1, DB::table('accounting_audit_events')->where('action', 'membership.granted')->count());
+        $this->actingAs($finance)->getJson('/api/accounting?entity_id='.$this->entity)->assertOk()->assertJsonMissingPath('memberships');
+        $this->postJson($url, [...$input, 'access' => false])->assertForbidden();
+        $this->assertSame('finance', $finance->fresh()->role);
+        $this->assertFalse((bool) $finance->fresh()->all_exhibitions);
+        $this->actingAs($this->maker)->postJson($url, [...$input, 'access' => false])->assertOk();
+        $this->postJson($url, [...$input, 'access' => false])->assertOk();
+        $this->assertSame(1, DB::table('accounting_audit_events')->where('action', 'membership.revoked')->count());
+        $this->actingAs($finance)->getJson('/api/accounting?entity_id='.$this->entity)->assertNotFound();
+        $this->actingAs($this->maker)->postJson($url, [...$input, 'user_id' => $this->reviewer->id, 'access' => false])->assertUnprocessable();
+        $inactive = User::factory()->create(['role' => 'finance', 'status' => 'inactive']);
+        $this->postJson($url, [...$input, 'user_id' => $inactive->id])->assertUnprocessable();
+        $this->postJson($url, [...$input, 'access' => true, 'role' => 'super_admin'])->assertUnprocessable();
+    }
+
     public function test_disabled_accounting_is_discoverable_but_cannot_write_or_leak_entities(): void
     {
         $this->getJson('/api/accounting')->assertUnauthorized();

@@ -7,6 +7,7 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
     Route::post('entities', [$c, 'entity']);
+    Route::post('{entity}/memberships', [$c, 'membership'])->whereNumber('entity');
     Route::post('{entity}/configuration/{kind}', [$c, 'configure'])->whereNumber('entity');
     Route::post('{entity}/policies/{policy}/approve', [$c, 'policy'])->whereNumber(['entity', 'policy']);
     Route::post('{entity}/journals', [$c, 'draft'])->whereNumber('entity');

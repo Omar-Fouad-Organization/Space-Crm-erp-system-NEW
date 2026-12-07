@@ -22,3 +22,6 @@ No live accounting flag, automatic backfill, ETA submission, mail, payout or pro
 
 ## Mandatory interface preservation
 Every new tab follows Clients.tsx and DealsPage.tsx: original shared Card/Table/Tabs/Select/Dialog/Button, headers, spacing, filters and native dialogs. No separate accounting theme, global token/CSS change, or replacement of existing screens. Added fields are business-required additions within those components. Compare real responsive desktop/mobile/RTL screenshots and retain original-page hash checks.
+
+## Entity staff access
+The native Staff access tab uses the original ERP Card/Table/Dialog/Select/Button components. Only accounting.configure (protected SuperAdmin permission) can list or mutate entity memberships. Membership does not grant roles, accounting actions, record breadth or exhibitions. Finance-owner removal is rejected. Changes are reasoned immutable audit events, replay is idempotent, and grant/revoke serialize on the entity row with current membership revalidation inside financial writes. SuperAdmin retains explicit administrative access. No additional schema is required for membership administration.

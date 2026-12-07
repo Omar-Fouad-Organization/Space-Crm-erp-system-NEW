@@ -30,8 +30,22 @@ class AccountingLedger
         abort_unless($this->ready(), 503, 'Accounting is not activated; existing finance remains available.');
         $entity = DB::table('accounting_entities')->find($id);
         abort_unless($entity, 404);
-        abort_unless($actor->role === 'super_admin' || DB::table('accounting_entity_memberships')->where('entity_id', $id)->where('user_id', $actor->id)->exists(), 404);
+        $membership = DB::table('accounting_entity_memberships')->where('entity_id', $id)->where('user_id', $actor->id);
+        abort_unless($actor->role === 'super_admin' || $membership->first(), 404);
         return $entity;
+    }
+
+    private function lockEntity(int $entity, object $actor): object
+    {
+        $locked = DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+        // Recheck current membership after acquiring the same mutex used by revocation.
+        // A request admitted before revocation must not write using a stale snapshot.
+        $this->entity($entity, $actor);
+        if ($actor->role !== 'super_admin') {
+            abort_unless(DB::table('accounting_entity_memberships')->where('entity_id', $entity)->where('user_id', $actor->id)
+                ->lockForUpdate()->first(), 404);
+        }
+        return $locked;
     }
 
     private function exhibition(?int $id, object $actor): void
@@ -92,11 +106,36 @@ class AccountingLedger
         });
     }
 
+    public function membership(int $entity, array $input, object $actor): void
+    {
+        $this->entity($entity, $actor, 'configure');
+        $v = $this->validate($input, ['user_id' => 'required|integer|exists:users,id',
+            'access' => 'required|boolean', 'reason' => 'required|string|min:8|max:2000']);
+        DB::transaction(function () use ($entity, $v, $actor) {
+            $e = $this->lockEntity($entity, $actor);
+            $user = DB::table('users')->where('id', $v['user_id'])->lockForUpdate()->first();
+            $q = DB::table('accounting_entity_memberships')->where('entity_id', $entity)->where('user_id', $user->id);
+            $prior = $q->lockForUpdate()->first();
+            if ($v['access']) {
+                abort_unless($user->status === 'active' && app(PermissionPolicy::class)->allows('accounting.view', $user), 422,
+                    'Entity access requires an active staff account with accounting permission.');
+                if ($prior) { return; }
+                $q->insert(['entity_id' => $entity, 'user_id' => $user->id, 'granted_by' => $actor->id, 'created_at' => now()]);
+            } else {
+                abort_if((int) $e->finance_owner_id === (int) $user->id, 422, 'The designated finance owner must retain entity access.');
+                if (!$prior) { return; }
+                $q->delete();
+            }
+            $this->audit($entity, $actor, $v['access'] ? 'membership.granted' : 'membership.revoked', $user->id,
+                ['reason' => $v['reason'], 'previous_access' => (bool) $prior]);
+        });
+    }
+
     public function configure(int $entity, string $kind, array $input, object $actor): int
     {
         $this->entity($entity, $actor, 'configure');
         return DB::transaction(function () use ($entity, $kind, $input, $actor) {
-            DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $this->lockEntity($entity, $actor);
             $common = ['code' => 'required|string|regex:/^[A-Za-z0-9_-]{1,30}$/D', 'name' => 'required|string|max:255'];
             if ($kind === 'accounts') {
                 $v = $this->validate($input, [...$common, 'name_ar' => 'nullable|string|max:255',
@@ -141,7 +180,7 @@ class AccountingLedger
         $e = $this->entity($entity, $actor, 'policy_approve');
         abort_unless((int) $e->finance_owner_id === (int) $actor->id, 403, 'Only the designated finance owner can approve the accounting policy.');
         DB::transaction(function () use ($entity, $id, $actor) {
-            DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $this->lockEntity($entity, $actor);
             $p = DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $id)->lockForUpdate()->first();
             abort_unless($p, 404); abort_unless($p->status === 'draft' && (int) $p->created_by !== (int) $actor->id, 422, 'Independent draft policy approval is required.');
             $overlap = DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('status', 'approved')
@@ -174,7 +213,7 @@ class AccountingLedger
     {
         $this->entity($entity, $actor, 'configure');
         DB::transaction(function () use ($entity, $actor) {
-            DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $this->lockEntity($entity, $actor);
             abort_if(DB::table('accounting_accounts')->where('entity_id', $entity)->exists(), 409, 'The proposed chart requires an empty entity chart; existing accounts are never replaced.');
             $proposal = config('accounting_chart');
             $groups = [];
@@ -211,7 +250,7 @@ class AccountingLedger
         abort_unless($debit === $credit, 422, 'Journal debits and credits must balance exactly.');
         $hash = hash('sha256', json_encode(['actor' => $actor->id, 'request' => $v], JSON_THROW_ON_ERROR));
         return DB::transaction(function () use ($entity, $v, $lines, $hash, $actor) {
-            $e = DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $e = $this->lockEntity($entity, $actor);
             $prior = DB::table('accounting_journals')->where('entity_id', $entity)->where('command_key', $v['command_key'])->lockForUpdate()->first();
             if ($prior) { abort_unless(hash_equals($prior->request_sha256, $hash), 409, 'Command key was already used for a different journal.'); return $prior->id; }
             abort_unless(DB::table('accounting_periods')->where('entity_id', $entity)->where('id', $v['period_id'])->exists()
@@ -239,7 +278,7 @@ class AccountingLedger
         abort_unless(in_array($action, ['submit', 'approve', 'post'], true), 422);
         $this->entity($entity, $actor, $action === 'submit' ? 'prepare' : $action);
         DB::transaction(function () use ($entity, $id, $action, $actor) {
-            $e = DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $e = $this->lockEntity($entity, $actor);
             $j = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($j, 404); $this->exhibition($j->exhibition_id, $actor);
             if ($j->status === 'posted' && $action === 'post') { return; }
@@ -285,6 +324,10 @@ class AccountingLedger
         }
         if ($entity === null) { return $result; }
         $this->entity($entity, $actor);
+        if (app(PermissionPolicy::class)->allows('accounting.configure', $actor)) {
+            $result['memberships'] = DB::table('accounting_entity_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
+                ->where('m.entity_id', $entity)->orderBy('u.name')->get(['m.id', 'm.user_id', 'u.name', 'u.status', 'm.created_at']);
+        }
         foreach (['accounts', 'periods', 'policy_versions'] as $table) {
             $result[$table] = DB::table('accounting_'.$table)->where('entity_id', $entity)->orderBy('id')->limit(1000)->get();
         }
@@ -324,7 +367,7 @@ class AccountingLedger
         $v = $this->validate($input, ['command_key' => 'required|uuid', 'period_id' => 'required|integer', 'policy_id' => 'required|integer',
             'document_date' => 'required|date_format:Y-m-d', 'accounting_date' => 'required|date_format:Y-m-d', 'reason' => 'required|string|min:8|max:3000']);
         return DB::transaction(function () use ($entity, $id, $v, $actor) {
-            DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $this->lockEntity($entity, $actor);
             $original = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($original && $original->status === 'posted', 404);
             $prior = DB::table('accounting_journals')->where('reverses_id', $id)->lockForUpdate()->first();
@@ -351,7 +394,7 @@ class AccountingLedger
         $this->exhibition(null, $actor);
         if ($v['status'] === 'open') { abort_unless((int) $e->finance_owner_id === (int) $actor->id, 403, 'Reopening requires the designated finance owner.'); }
         DB::transaction(function () use ($entity, $id, $v, $actor) {
-            DB::table('accounting_entities')->where('id', $entity)->lockForUpdate()->first();
+            $this->lockEntity($entity, $actor);
             $p = DB::table('accounting_periods')->where('entity_id', $entity)->where('id', $id)->lockForUpdate()->first();
             abort_unless($p, 404);
             if ($p->status === $v['status']) { return; }

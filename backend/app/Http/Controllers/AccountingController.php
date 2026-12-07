@@ -18,6 +18,12 @@ class AccountingController extends Controller
         return response()->json(['id' => $ledger->createEntity($request->all(), $request->user())], 201);
     }
 
+    public function membership(int $entity, Request $request, AccountingLedger $ledger)
+    {
+        $ledger->membership($entity, $request->all(), $request->user());
+        return response()->json(['status' => 'updated']);
+    }
+
     public function configure(int $entity, string $kind, Request $request, AccountingLedger $ledger)
     {
         if ($kind === 'chart-proposal') {

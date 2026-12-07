@@ -16,12 +16,16 @@ $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERRO
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
 DB::table('accounting_journals')->get();
+DB::table('accounting_entity_memberships')->get();
 $barrier = stream_socket_client($input['barrier'], $errno, $message, 15);
 if (!$barrier) { throw new RuntimeException('Accounting test barrier unavailable.'); }
 stream_set_timeout($barrier, 20); fwrite($barrier, "ready\n");
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Accounting barrier did not release.'); }
 try {
-    if ($input['action'] === 'close') {
+    if ($input['action'] === 'revoke') {
+        app(AccountingLedger::class)->membership($input['entity'], ['user_id' => $input['target'], 'access' => false, 'reason' => 'Synthetic concurrent entity access revocation'], $actor);
+        DB::commit(); echo 'revoked';
+    } elseif ($input['action'] === 'close') {
         app(AccountingLedger::class)->periodLock($input['entity'], $input['period'], ['status' => 'closed', 'reason' => 'Synthetic concurrent posting lock'], $actor);
         DB::commit(); echo 'closed';
     } else {
@@ -30,7 +34,7 @@ try {
     }
 } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
     if (DB::transactionLevel()) { DB::rollBack(); }
-    if ($e->getStatusCode() !== 422) { throw $e; }
+    if (!in_array($e->getStatusCode(), [404, 422], true)) { throw $e; }
     echo 'blocked';
 } catch (Throwable $e) {
     if (DB::transactionLevel()) { DB::rollBack(); }
