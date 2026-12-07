@@ -120,7 +120,7 @@ const ExpoDetail = () => {
     return ()=>{loadVersion.current++;};
   }, [expoId]);
 
-  const loadExpoData = async()=>{const version=++loadVersion.current;setLoading(true);setExpoData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [expos,booths,deals]=await Promise.all(['exhibitions','booths','deals'].map(read));if(version!==loadVersion.current)return;const e=expos.find(e=>e.id===expoId);if(!e)throw new Error('Exhibition not found');const projection=exhibitionProjection(e,booths,deals);if(!meta.resources.deals){projection.totalRevenue=null;projection.sponsors=null as any;projection.exhibitors=null as any;}if(!meta.resources.booths){projection.totalBooths=null as any;projection.bookedBooths=null as any;projection.occupancyRate=null as any;}setExpoData({...e,...projection,attendees:recordedMetric(e.attendees),tags:e.tags||[],analytics:{total_exhibitors:projection.exhibitors,total_visitors:recordedMetric(e.total_visitors),revenue_generated:projection.totalRevenue,satisfaction_score:recordedMetric(e.satisfaction_score),lead_conversions:recordedMetric(e.lead_conversions),networking_sessions:recordedMetric(e.networking_sessions)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Exhibition unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
+  const loadExpoData = async()=>{const version=++loadVersion.current;setLoading(true);setExpoData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [expos,booths,deals]=await Promise.all(['exhibitions','booths','deals'].map(read));if(version!==loadVersion.current)return;const e=expos.find(e=>e.id===expoId);if(!e)throw new Error('Exhibition not found');const projection=exhibitionProjection(e,booths,deals);if(!meta.resources.deals){projection.totalRevenue=null;projection.sponsors=null as any;projection.exhibitors=null as any;}if(!meta.resources.booths){projection.totalBooths=null as any;projection.bookedBooths=null as any;projection.occupancyRate=null as any;}setExpoData({...e,...projection,attendees:recordedMetric(e.expected_visitors),tags:e.tags||[],analytics:{total_exhibitors:projection.exhibitors,total_visitors:recordedMetric(e.visitor_metrics?.registered),revenue_generated:projection.totalRevenue,satisfaction_score:recordedMetric(e.satisfaction_score),lead_conversions:recordedMetric(e.lead_conversions),networking_sessions:recordedMetric(e.networking_sessions)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Exhibition unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
 
   const formatCurrency = (amount:MoneyGroups) => totalsLabel(amount);
 
@@ -315,7 +315,7 @@ const ExpoDetail = () => {
               <Users className="h-4 w-4 text-blue-600" />
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Total Visitors
+                  Registered Visitors
                 </p>
                 <p className="text-2xl font-bold">
                   {metricLabel(expoData.analytics.total_visitors)}
@@ -787,7 +787,7 @@ const ExpoDetail = () => {
                   <Users className="h-4 w-4 text-blue-600" />
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">
-                      Total Visitors
+                      Registered Visitors
                     </p>
                     <p className="text-2xl font-bold">
                       {metricLabel(expoData.analytics.total_visitors)}

@@ -57,6 +57,51 @@ class VisitorAttendanceTest extends TestCase
         return $this->actingAs($this->admin)->getJson('/api/intake/attendance?exhibition_id='.$this->event.$query);
     }
 
+    private function expoVisitors($user = null): ?array
+    {
+        // A fresh request-scoped projection must reflect committed registration changes.
+        $this->app->forgetInstance(\App\Services\ExhibitionVisitors::class);
+        return app(\App\Services\CrmService::class)->present('exhibitions', DB::table('exhibitions')->find($this->event), $user ?? $this->admin)['visitor_metrics'];
+    }
+
+    public function test_expo_counts_registration_separately_from_forecast_and_recorded_admission(): void
+    {
+        DB::table('exhibitions')->where('id', $this->event)->update(['attributes'=>json_encode(['expected_visitors'=>900, 'visitor_metrics'=>['registered'=>999]])]);
+        $this->assertSame(['registered'=>1, 'recorded_check_ins'=>0, 'recorded_entry_events'=>0], $this->expoVisitors());
+        $e = $this->evidence();
+        $this->process($e); $this->process($e);
+        $this->assertSame(['registered'=>1, 'recorded_check_ins'=>1, 'recorded_entry_events'=>1], $this->expoVisitors());
+        DB::table('intake_submissions')->where('id', $this->visitor)->update(['status'=>'withdrawn','withdrawn_at'=>now()]);
+        $this->assertSame(['registered'=>0, 'recorded_check_ins'=>1, 'recorded_entry_events'=>1], $this->expoVisitors());
+        $this->assertSame(900, json_decode(DB::table('exhibitions')->where('id',$this->event)->value('attributes'), true)['expected_visitors']);
+        config(['intake.enabled'=>false]);
+        $this->assertNull($this->expoVisitors());
+    }
+
+    public function test_expo_counts_exclude_other_events_legacy_historical_and_redacted_visitors(): void
+    {
+        $copy=(array) DB::table('exhibitions')->find($this->event); unset($copy['id']);
+        $other=DB::table('exhibitions')->insertGetId($copy);
+        $copy=(array) DB::table('intake_submissions')->find($this->visitor); unset($copy['id']);
+        foreach ([['exhibition_id'=>$other], ['visitor_registration_version'=>null], ['historical'=>true], ['redacted_at'=>now()], ['status'=>'cancelled']] as $change) {
+            DB::table('intake_submissions')->insert(array_replace($copy, $change, ['source_id'=>(string)Str::uuid()]));
+        }
+        $this->assertSame(1,$this->expoVisitors()['registered']);
+    }
+
+    public function test_expo_counts_respect_event_ownership_and_denied_visitor_permissions(): void
+    {
+        $u=User::factory()->create(['role'=>'support','status'=>'active','authorization_scoped'=>true,'record_scope'=>'own']);
+        DB::table('user_permission_overrides')->insert(['user_id'=>$u->id,'permission'=>'visitors.view','allowed'=>true,'granted_by'=>$this->admin->id]);
+        DB::table('exhibition_user')->insert(['user_id'=>$u->id,'exhibition_id'=>$this->event,'granted_by'=>$this->admin->id]);
+        $this->assertSame(['registered'=>0, 'recorded_check_ins'=>null, 'recorded_entry_events'=>null],$this->expoVisitors($u));
+        DB::table('intake_submissions')->where('id',$this->visitor)->update(['assigned_user_id'=>$u->id]);
+        $this->assertSame(1,$this->expoVisitors($u)['registered']);
+        $denied=User::factory()->create(['role'=>'support','status'=>'active','authorization_scoped'=>true,'record_scope'=>'all']);
+        DB::table('user_permission_overrides')->insert(['user_id'=>$denied->id,'permission'=>'visitors.view','allowed'=>false,'granted_by'=>$this->admin->id]);
+        $this->assertNull($this->expoVisitors($denied));
+    }
+
     public function test_registration_is_not_attendance_and_missing_contract_fails_closed(): void
     {
         $this->app->instance(VisitorAdmissionSource::class,new UnavailableVisitorAdmissionSource);

@@ -90,6 +90,7 @@ class CrmService
         $attributes=json_decode($data['attributes'] ?? '{}',true) ?: [];
         unset($data['attributes']);
         $data=[...$attributes,...$data];
+        if ($resource === 'exhibitions') $data['visitor_metrics'] = app(ExhibitionVisitors::class)->projection((int) $row->id, $user);
         if ($resource === 'exhibitions') $data['booth_policy'] = app(BoothFootprintPolicy::class)->projection((int) $row->id);
         if ($resource === 'booths') $data['footprint_classification'] = $row->footprint_policy_version ? 'standard_policy' : 'legacy_or_area_only';
         unset($data['password'], $data['remember_token'],$data['mfa_secret'],$data['mfa_last_counter'],$data['auth_version'],$data['authorization_scoped'],$data['all_exhibitions']);

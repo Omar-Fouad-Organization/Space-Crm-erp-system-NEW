@@ -7,8 +7,8 @@ export function expectedPreservedSource(path, before) {
   // Stage 4 adds a native commission statement, explicit historical labels and reviewed financial command gates.
   const stage4={"src/pages/FinancePage.tsx":"e03424581a2a3b4d422126de21c7de99a948c9218bfc070a0545263e6b28114c","src/pages/CommissionsPage.tsx":"6ce334fa1aeafc50035ec1f957e979b18d92dc5c3f85f00013bf601c2b4f1eb3","src/pages/DealDetailPage.tsx":"c8802f643eb324ae18ce5d2f0f327270678050abb4fa281e63dc703e52cd8e04","src/pages/DealsPage.tsx":"c952d25192ad31566b1ee91bee329a88669b032163f5fdc8c7bb6cb9012f4ab1"};
   if(stage4[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage4[path],'Unreviewed commission integration source change');return current;}
-  // Stage 1 adds only a permission-gated readiness entry and deep-link selection.
-  const stage1={"src/pages/Expos.tsx":"a9d75122ce72f11246671c4ee866529f63863fce509e7db33d4bec23eb315221","src/pages/ExpoDetail.tsx":"416a2846d09b2d415fdf8ecc9cab9893a1eb141826f696d40d6b45609ce6f3fb"};
+  // Reviewed exhibition changes: readiness navigation and permission-scoped registration counts; original classes and forecast inputs retained.
+  const stage1={"src/pages/Expos.tsx":"72af792ea244baac6906f2cd8fac543452528f759fc2e5ec7f2debb4e3aaaa8a","src/pages/ExpoDetail.tsx":"034186f5792ef0fb1498e49a63168e359c51a6d19200daa1d4af1b200148fe4f"};
   if(stage1[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage1[path],'Unreviewed exhibition navigation change');return current;}
   // Phase 9 adds only authorized source navigation and capability-safe loading.
   if(path==='src/pages/TasksPage.tsx'){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),'3d4df89222e89592f68e60879c46e479ab878f27a477fe38de848f37dd4efcc2','Unreviewed task integration change');return current;}

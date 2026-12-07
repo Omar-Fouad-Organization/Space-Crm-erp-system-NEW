@@ -12,6 +12,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(\App\Services\PermissionPolicy::class);
+        $this->app->scoped(\App\Services\ExhibitionVisitors::class);
         $this->app->bind(\App\Services\VisitorAdmissionSource::class, fn()=>config('visitor_tickets.gate_enabled')
             ? new \App\Services\FirstPartyVisitorAdmissionSource : new \App\Services\UnavailableVisitorAdmissionSource);
     }

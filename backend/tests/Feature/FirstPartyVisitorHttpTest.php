@@ -100,6 +100,8 @@ class FirstPartyVisitorHttpTest extends TestCase
         $this->request($staff,'POST','/api/login',['headers'=>['X-CSRF-TOKEN'=>$csrf],'json'=>['email'=>$admin->email,'password'=>'SyntheticVisitor!2026']]);
         $report=$this->request($staff,'GET','/api/intake/attendance?exhibition_id='.$event);
         $this->assertTrue($report['available']);$this->assertSame(0,$report['metrics']['verified_visitors']);$this->assertSame(1,$report['metrics']['registered']);
+        $expoMetrics = fn() => $this->request($staff,'GET','/api/records/exhibitions?ids='.$event)['data'][0]['visitor_metrics'];
+        $this->assertSame(['registered'=>1,'recorded_check_ins'=>0,'recorded_entry_events'=>0],$expoMetrics());
         $ticketResponse=$this->request($public,'POST','/api/registrations/ticket',['json'=>['id'=>$this->sourceId,'token'=>$accepted['receipt_token']]]);
         $this->assertArrayNotHasKey('credential',$ticketResponse['data']);$this->assertStringContainsString('<svg',$ticketResponse['data']['qr_svg']);
         $this->assertDatabaseCount('visitor_admissions',0);
@@ -117,11 +119,13 @@ class FirstPartyVisitorHttpTest extends TestCase
         $entered=$this->request($staff,'POST','/api/intake/gate/scan',['headers'=>['X-CSRF-TOKEN'=>$staffToken],'json'=>$scan]);$this->assertSame($first,$entered['result']);
         $scan['request_id']=(string)Str::uuid();$duplicate=$this->request($staff,'POST','/api/intake/gate/scan',['headers'=>['X-CSRF-TOKEN'=>$staffToken],'json'=>$scan]);$this->assertSame('already_entered',$duplicate['result']);
         $report=$this->request($staff,'GET','/api/intake/attendance?exhibition_id='.$event);$this->assertSame(1,$report['metrics']['verified_visitors']);$this->assertSame(1,$report['metrics']['entry_events']);
+        $this->assertSame(['registered'=>1,'recorded_check_ins'=>1,'recorded_entry_events'=>1],$expoMetrics());
         $this->request($public,'POST','/api/registrations/withdraw',['json'=>['id'=>$this->sourceId,'token'=>$accepted['receipt_token']]]);
         // The public withdrawal has NOT reached the ERP outbox receiver yet.
         $this->assertDatabaseHas('intake_submissions',['source_id'=>$this->sourceId,'status'=>'registered']);$scan['request_id']=(string)Str::uuid();
         $denied=$this->request($staff,'POST','/api/intake/gate/scan',['headers'=>['X-CSRF-TOKEN'=>$staffToken],'json'=>$scan]);$this->assertSame('source_registration_ineligible',$denied['result']);
         $worker=new Process([PHP_BINARY,'artisan','intake:deliver','--limit=1'],$website,$webEnv);$worker->setTimeout(30);$this->assertSame(0,$worker->run());
         $this->assertDatabaseHas('intake_submissions',['source_id'=>$this->sourceId,'status'=>'withdrawn']);$this->assertDatabaseCount('visitor_admissions',1);
+        $this->assertSame(['registered'=>0,'recorded_check_ins'=>1,'recorded_entry_events'=>1],$expoMetrics());
     }
 }

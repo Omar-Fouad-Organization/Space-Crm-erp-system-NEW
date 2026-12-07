@@ -97,6 +97,7 @@ interface Expo {
   status: string;
   priority: string;
   expected_visitors?: number;
+  visitor_metrics?: {registered: number; recorded_check_ins: number | null} | null;
   booth_count?: number;
   budget?: number;
   manager_name?: string;
@@ -232,6 +233,7 @@ const Expos = () => {
         status: exhibition.status,
         priority: exhibition.priority,
         expected_visitors: exhibition.expected_visitors,
+        visitor_metrics: exhibition.visitor_metrics,
         booth_count: exhibition.actual_booth_count, // Use actual count from database
         budget: exhibition.budget,
         manager_name: exhibition.manager_name,
@@ -318,6 +320,7 @@ const Expos = () => {
         status: newExhibition.status,
         priority: newExhibition.priority,
         expected_visitors: newExhibition.expected_visitors,
+        visitor_metrics: newExhibition.visitor_metrics,
         booth_count: newExhibition.booth_count,
         budget: newExhibition.budget,
         manager_name: newExhibition.manager_name,
@@ -403,6 +406,7 @@ const Expos = () => {
         status: updatedExhibition.status,
         priority: updatedExhibition.priority,
         expected_visitors: updatedExhibition.expected_visitors,
+        visitor_metrics: updatedExhibition.visitor_metrics,
         booth_count: updatedExhibition.booth_count,
         budget: updatedExhibition.budget,
         manager_name: updatedExhibition.manager_name,
@@ -883,10 +887,10 @@ const Expos = () => {
               <Users className="h-4 w-4 text-blue-600" />
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Expected Visitors
+                  Registered Visitors (Expected: {stats.totalVisitors.toLocaleString()})
                 </p>
                 <p className="text-2xl font-bold">
-                  {stats.totalVisitors.toLocaleString()}
+                  {expos.every(expo => expo.visitor_metrics != null) ? expos.reduce((sum, expo) => sum + (expo.visitor_metrics?.registered ?? 0), 0).toLocaleString() : 'Unavailable'}
                 </p>
               </div>
 
@@ -1224,7 +1228,7 @@ const Expos = () => {
                           <Eye className="h-4 w-4 text-muted-foreground" />
                           <div>
                             <div className="font-medium">Expected</div>
-                            <div className="text-muted-foreground">{expo.expected_visitors?.toLocaleString() || 'TBD'}</div>
+                            <div className="text-muted-foreground">Expected: {expo.expected_visitors?.toLocaleString() || 'TBD'} · Registered: {expo.visitor_metrics?.registered?.toLocaleString() ?? 'Unavailable'}</div>
                           </div>
                         </div>
 
