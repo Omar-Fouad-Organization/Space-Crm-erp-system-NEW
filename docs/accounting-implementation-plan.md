@@ -1,0 +1,24 @@
+# Accounting implementation plan
+
+Branch: codex/accounting-foundation, dependent on unmerged ERP 9173fdb. Website Draft PR4 and ERP Draft PR6 stay unmerged. Use focused commits and resumable accounting-progress.md. No framework upgrades or existing-record cleanup. Existing interface/components are extended, not rebuilt.
+
+| Phase / PR boundary | Working scope | Dependencies / acceptance / rollback |
+|---|---|---|
+| 0 audit | Seven accounting documents, actual source/schema/runtime evidence, decision register | No DB changes; inspect contracts not README assertions; preserve provenance. |
+| 1 foundation | Entity membership, approved policy versions, chart, periods, dimensions, effective tax-code configuration, centralized GL posting/reversal, audit/outbox, native Finance & Accounting workspace | Synthetic maker/checker, balanced/invalid account, closed period, duplicate/concurrent post, immutability, entity/exhibition/payroll scopes. No actual posting until finance-owner policy/cutover approved. Additive schema only; never downgrade populated ledgers. |
+| 2 sales bridge | Issued snapshots, obligation/tax allocations, installments, confirmed receipts vs pending checks, executed refund state, original-rate commissions and employee recovery, deferred recognition | Reuse CRM/commission authority; explicitly version legacy semantics; mandatory acceptance 1-9,17; preserve booth lock/cancellation. Unique source-event bridge, staged reconciliation. |
+| 3 procurement/treasury | Suppliers, requests/PO/acceptance/AP/matching, expenses/advances/petty cash, bank import/matching/settlements | 10-12,20; supplier 100k advance + 150k invoice leaves 50k AP; never duplicated expense or commitment. No existing customer/employee duplication. |
+| 4 payroll/assets/budgets | Effective approved payroll parameters, liability clearing, fixed assets/depreciation/prepayments, financing inputs, forecast envelope/commitments | 13-16; leave investor inputs unresolved; statutory rules need official review; 2m envelope not provision. |
+| 5 tax/documents/email | ETA sandbox adapter/status versions/signing readiness, immutable bilingual issued PDFs/private evidence, existing approved mail queue | Current official ETA docs, issuer applicability/credentials/signing; external writes gated; queued != delivered; integration failures do not reverse books. |
+| 6 reporting/closing | GL/subledgers, TB/statements/notes/comparatives/drilldown, indirect/direct cash flow, equity rollforward, aging, close/reopen/year-end | 18-23; reconciliations and usable numeric/formula-safe XLSX/PDF opened in real applications, management drafts until policies/disclosures approved. |
+| 7 rehearsal/release | Repeatable preview/import, approved cutover mapping, isolated restore/replay/old-version compatibility, staging business review | 24; fresh paired authenticated backups and identity checks; exact-code CI; approved opening balances/cutover. Freeze only affected writers; rollback preserves new postings and evidence. |
+
+## Decisions and activation owners
+- Finance owner: legal entity/registration, accounting framework and reporting year, effective accounting policies, rounding/tax-point/recognition/deferred commission cost, control mappings and cutover/opening balances. Consequence: operational posting/cutover and compliance claims remain off until approved.
+- Finance/HR/legal: payroll/statutory/proration/withholding/noncash commission eligibility and recovery agreements; employee privacy. Consequence: draft configuration/calculation tests only, no statutory payroll activation.
+- Owner/financing parties: new investor amount/share/classification; no inherited previous terms. Consequence: unresolved funding forecast inputs, no accounting classification invented.
+- Event owner: approved event month/dates and 2m envelope category split. Consequence: relative month labels stay relative; no dates or allocations invented.
+- Tax owner: ETA registration/document version/signing and production authority. Consequence: independent adapter/test work proceeds, live consequential submission disabled.
+- Mail administrator/owner: actual certificate-matching SMTP access and approved recipient. Existing array mailer is not delivery; preserve MX, no bulk sends.
+
+Planning provenance: owner master brief dated this audit, not a verified workbook. EGP/m2 6000/7000/8000 excluding VAT are scenarios only; contract prices authoritative. Hall 7,370,000; operations 1,000,000; electricity/venue 500,000; one 2,000,000 shared allowance across final three months through approved event month. No sample actual journal is created by importing these assumptions. Rate 5% is current requested booth eligibility policy, versioned and contingent on confirmed eligible pre-VAT collections. No production VAT percentage inferred from the 14% synthetic acceptance fixture.

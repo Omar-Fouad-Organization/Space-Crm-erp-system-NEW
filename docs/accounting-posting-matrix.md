@@ -1,0 +1,32 @@
+# Accounting posting matrix
+
+PROPOSED for finance-owner review; not an approved production posting policy. All events require a valid entity, approved effective policy, source snapshot, open accounting date, balance and action/record/exhibition permission. Tax recognition timing requires company-specific approval; examples are not tax advice. Event keys include entity/source/immutable version/event, not just request timestamps. Reversals use originating settings. Never post a budget or duplicate the commission entitlement ledger.
+
+| Event | Prerequisite | Debit | Credit | Reversal / replay boundary |
+|---|---|---|---|---|
+| Quote/contract/installment reschedule | Commercial approval | None | None | Version schedule; no duplicate invoice/tax. |
+| Invoice before performance | Issued approved snapshot; approved tax point | Trade AR gross | Contract liability net; applicable output tax | Linked credit/debit note, original tax snapshot; issued-document event once. |
+| Confirmed receipt allocated to AR | Authoritative cleared payment, allocation | Bank/cash/provider clearing gross | AR gross | Receipt confirmation event; failed receipt/chargeback linked execution, no duplicate receipt. |
+| Unallocated customer advance | Confirmed funds and customer | Bank/clearing | Customer advance; tax if required by approved tax-point policy | Explicit later allocation; no revenue from cash alone. |
+| Performance satisfied | Approved obligation evidence, net remaining liability | Contract liability | Booth/sponsor/service revenue | One obligation/version recognition; sponsorship benefits have own dates. |
+| Commission earned | Confirmed eligible booth net allocation, original rate/split | Commission expense OR approved deferred acquisition cost | Commission payable | Link existing lot; no sponsorship/VAT/fees eligibility by default. |
+| Approved commission payout | Independently approved actual execution | Commission payable | Bank/cash | Payment reference; payroll settles/transfers same payable, never expense again. |
+| Refund approval | Approved obligation and original allocations | Appropriate liability/AR/returns treatment under policy | Refund payable | Not cash execution; no collection-based commission reversal. |
+| Executed customer refund | Confirmed original-receipt refund and remaining limit | Refund payable | Bank/clearing | Unique execution reference; commission adjustment uses original eligible net/rate. |
+| Unpaid commission reversed | Executed refund/failed receipt eligible original lot | Commission payable | Original expense/deferred acquisition cost | Cumulative adjustment cannot exceed original commission. |
+| Paid commission reversed | Same, already-settled lot | Employee recovery receivable | Original expense/deferred acquisition cost | Not fictitious cash; recovery settlement separate and approved. |
+| Employee recovery received | Confirmed approved recovery | Bank OR existing employee liability on lawful approved offset | Employee recovery receivable | No cash unless actually received; departed employees retain balance. |
+| Provider fee and settlement | Gross receipt + provider statement | Bank net; bank fees | Provider clearing gross | Gross/fee/net reconcile; fee does not reduce eligible customer consideration. |
+| Supplier invoice | Accepted service/goods, match/exception, approval | Expense/prepayment/asset/inventory; eligible input tax | AP | Source invoice unique supplier/entity/number; payment not second expense. |
+| Supplier advance | Approved execution | Supplier advance | Bank | Apply against AP later; remaining AP only. |
+| Advance application | Approved invoice and same supplier/currency | AP | Supplier advance | Unique allocation; no expense again. |
+| Expense float | Approved transfer | Employee advance | Bank/petty cash | Settlement evidence recognizes expense separately. |
+| Refundable deposit paid/recovered | Approved refundable terms/confirmed funds | Deposit / Bank | Bank / Deposit | No profit; retention is separately reviewed treatment. |
+| Accrual / invoice clearing | Approved uninvoiced accepted service | Expense | Accrued liability | Scheduled linked reversal or invoice clearing, never duplicate expense. |
+| Payroll earned | Approved versioned calculation | Payroll expense/employer costs; existing commission payable transfer as appropriate | Employee/tax/contribution payables | Commission already recognized must not be expensed again. |
+| Payroll actually paid/returned | Confirmed bank outcome | Payroll payable / Bank | Bank / Payroll payable | File generation alone has no settlement effect. |
+| Depreciation | Available-for-use asset, approved method/life | Depreciation expense | Accumulated depreciation | Unique asset/period/version; no invented lifetime. |
+| Company bank transfer | Actual transfer, both owned accounts | Destination bank/transfer clearing | Source bank | Neither revenue nor expense; omit inflated cash-flow movements. |
+| Capital/loan/distribution | Reviewed agreement/classification | Bank / borrowing / distribution-equity | Capital or borrowing / Bank | Never sales revenue or operating expense for principal. |
+| Budget/forecast/PO commitment | Approved planning version | None | None | Forecast import/reallocation has no GL effect; invoice reduces commitment. |
+| FX revaluation/tax/year-end close | Approved rates/policy/open close-run | Approved mapped accounts | Approved mapped accounts | Versioned idempotent run; no unexplained rounding plug. |

@@ -52,6 +52,7 @@ const menuSections = [
       { name: 'Payments', path: '/payments', icon: CreditCard, description: 'Transaction tracking', page: 'payments' },
       { name: 'Invoices', path: '/invoices', icon: FileText, description: 'Deal-linked invoices', page: 'invoices' },
       { name: 'Finance', path: '/finance', icon: DollarSign, description: 'Financial dashboard', page: 'finance' },
+      { name: 'Finance & Accounting', path: '/accounting', icon: FileText, description: 'Accounts and reviewed journals', page: 'accounting' },
       { name: 'Commissions', path: '/commissions', icon: Percent, description: 'Sales compensation', page: 'commissions' },
       { name: 'Proposals', path: '/proposals', icon: FileText, description: 'Client proposals & e-signatures', page: 'proposals' },
     ]

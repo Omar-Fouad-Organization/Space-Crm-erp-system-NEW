@@ -10,6 +10,10 @@ class PermissionRegistry
     public function all(): array
     {
         $registry = [];
+        foreach (['view', 'view_all', 'prepare', 'approve', 'post', 'reverse', 'period_lock', 'period_reopen', 'policy_approve', 'configure', 'organization'] as $action) {
+            $registry['accounting.'.$action] = $this->entry('Finance & Accounting', ucfirst(str_replace('_', ' ', $action)),
+                in_array($action, ['configure', 'view_all'], true) ? ['super_admin'] : ['super_admin', 'management', 'finance'], $action === 'configure');
+        }
         foreach (config('crm.resources') as $resource => $config) {
             foreach (['view', 'create', 'edit', 'delete', 'export'] as $action) {
                 $roles = [];

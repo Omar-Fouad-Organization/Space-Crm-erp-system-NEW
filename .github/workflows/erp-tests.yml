@@ -2,9 +2,9 @@ name: ERP isolated MySQL tests
 
 on:
   pull_request:
-    branches: [feat/laravel-mysql-original-ui, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking]
+    branches: [codex/phase-6-participant-portal-api, feat/laravel-mysql-original-ui, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking]
   push:
-    branches: [codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking, codex/phase-6-participant-portal-api]
+    branches: [codex/accounting-foundation, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking, codex/phase-6-participant-portal-api]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
         run: npm audit
       - name: Audit runtime JavaScript dependencies separately
         run: npm audit --omit=dev
-      - run: node --test scripts/authorization-ui.test.mjs scripts/cms-ui.test.mjs scripts/registration-ui.test.mjs scripts/b2b-ui.test.mjs scripts/booth-policy.test.mjs scripts/deal-relations.test.mjs scripts/commercial-views.test.mjs scripts/b2b-followup-ui.test.mjs scripts/stage1-navigation.test.mjs
+      - run: node --test scripts/accounting-ui.test.mjs scripts/authorization-ui.test.mjs scripts/cms-ui.test.mjs scripts/registration-ui.test.mjs scripts/b2b-ui.test.mjs scripts/booth-policy.test.mjs scripts/deal-relations.test.mjs scripts/commercial-views.test.mjs scripts/b2b-followup-ui.test.mjs scripts/stage1-navigation.test.mjs
       - run: node scripts/verify-navigation.mjs
       - run: npx tsc --noEmit -p tsconfig.app.json
       - run: npm run build

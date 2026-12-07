@@ -12,7 +12,7 @@ const routePermissions: Record<string, string | null> = {
   b2b:'b2b.view', submissions:'submissions.view', buyers:'buyers.view', visitors:'visitors.view', 'registration-controls':'registrations.configure', 'registration-delivery':'registrations.deliveries',
   website: 'website.view',
   dashboard: 'dashboard.view', clients: 'clients.view', expos: 'exhibitions.view',
-  booths: 'booths.view', deals: 'deals.view', finance: 'finance.view', commissions: 'commissions.view',
+  booths: 'booths.view', deals: 'deals.view', finance: 'finance.view', accounting: 'accounting.view', commissions: 'commissions.view',
   tasks: 'tasks.view', tickets: 'tickets.view', users: 'users.manage', sponsorship: 'sponsorship_packages.view',
   exhibitors: 'deals.view', payments: 'payments.view', invoices: 'invoices.view', proposals: 'proposals.view', meetings: 'meetings.view',
   hr: 'employees.view', contracts: 'documents.view', chat: 'channels.view', analytics: 'deals.view',

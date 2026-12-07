@@ -18,6 +18,7 @@ import ClientDetails from "./pages/ClientDetails";
 import Expos from "./pages/Expos";
 import ExpoDetail from "./pages/ExpoDetail";
 import FinancePage from "./pages/FinancePage";
+const AccountingPage = lazy(() => import('./pages/AccountingPage'));
 const Invoices = lazy(() => import('./pages/Invoices'));
 import Booths from "./pages/BoothsPage";
 import BoothDetail from "./pages/BoothDetail";
@@ -71,6 +72,7 @@ const App = () => (
             <Route path="deals" element={<DealsPage />} />
             <Route path="deals/:id" element={<DealDetailPage />} />
             <Route path="finance" element={<FinancePage />} />
+            <Route path="accounting" element={<Suspense fallback={<p role="status">Loading accounting…</p>}><AccountingPage/></Suspense>} />
             <Route path="invoices" element={<Suspense fallback={<p role="status">Loading invoices…</p>}><Invoices/></Suspense>} />
             <Route path="invoices/:id" element={<Suspense fallback={<p role="status">Loading invoice…</p>}><Invoices/></Suspense>} />
             <Route path="commissions" element={<CommissionsPage />} />

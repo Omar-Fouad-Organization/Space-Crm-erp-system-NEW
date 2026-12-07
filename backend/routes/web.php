@@ -3,6 +3,19 @@ use App\Http\Controllers\CrmController;
 use App\Http\Controllers\SessionController;
 use App\Http\Middleware\CrmAuthenticated;
 use Illuminate\Support\Facades\Route;
+Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:120,1,accounting'])->group(function () {
+    $c = \App\Http\Controllers\AccountingController::class;
+    Route::get('/', [$c, 'index']);
+    Route::post('entities', [$c, 'entity']);
+    Route::post('{entity}/configuration/{kind}', [$c, 'configure'])->whereNumber('entity');
+    Route::post('{entity}/policies/{policy}/approve', [$c, 'policy'])->whereNumber(['entity', 'policy']);
+    Route::post('{entity}/journals', [$c, 'draft'])->whereNumber('entity');
+    Route::get('{entity}/journals/{journal}', [$c, 'journal'])->whereNumber(['entity', 'journal']);
+    Route::post('{entity}/journals/{journal}/{action}', [$c, 'transition'])->whereNumber(['entity', 'journal'])->whereIn('action', ['submit', 'approve', 'post']);
+    Route::get('{entity}/trial-balance', [$c, 'trialBalance'])->whereNumber('entity');
+    Route::post('{entity}/periods/{period}/posting-lock', [$c, 'period'])->whereNumber(['entity', 'period']);
+    Route::post('{entity}/journals/{journal}/reversal', [$c, 'reverse'])->whereNumber(['entity', 'journal']);
+});
 Route::prefix('api/commission-ledger')->middleware([CrmAuthenticated::class, 'throttle:120,1,commission-ledger'])->group(function () {
     $controller = \App\Http\Controllers\CommissionLedgerController::class;
     Route::get('/', [$controller, 'index']);

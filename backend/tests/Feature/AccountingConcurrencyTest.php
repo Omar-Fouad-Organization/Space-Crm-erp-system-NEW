@@ -1,0 +1,89 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Services\AccountingLedger;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\{Artisan, DB};
+use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+class AccountingConcurrencyTest extends TestCase
+{
+    use DatabaseMigrations;
+
+    protected function tearDown(): void
+    {
+        if (!$this->app?->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1'
+            || DB::selectOne('SELECT DATABASE() AS name')->name !== 'space_crm_test') {
+            throw new \RuntimeException('Refusing accounting concurrency cleanup outside the disposable test schema.');
+        }
+        // Retain live-history rollback refusal; refresh only this explicitly disposable database.
+        Artisan::call('migrate:fresh', ['--force' => true]);
+        parent::tearDown();
+        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+    }
+
+    private function race(array $commands): array
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);
+        $barrier = 'tcp://'.stream_socket_get_name($server, false); $db = config('database.connections.mysql');
+        $env = ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'mysql', 'DB_URL' => '', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => (string) $db['port'],
+            'DB_DATABASE' => 'space_crm_test', 'DB_USERNAME' => $db['username'], 'DB_PASSWORD' => $db['password'], 'CACHE_STORE' => 'array'];
+        $workers = []; $connections = []; $results = [];
+        try {
+            foreach ($commands as $command) {
+                $p = new Process([PHP_BINARY, base_path('tests/Support/accounting-worker.php')], base_path(), $env);
+                $p->setInput(json_encode(['barrier' => $barrier, ...$command], JSON_THROW_ON_ERROR)); $p->setTimeout(45); $p->start(); $workers[] = $p;
+            }
+            foreach ($workers as $p) {
+                $c = stream_socket_accept($server, 20); $this->assertNotFalse($c); stream_set_timeout($c, 10);
+                $this->assertSame("ready\n", fgets($c)); $connections[] = $c;
+            }
+            foreach ($connections as $c) { fwrite($c, "go\n"); }
+            foreach ($workers as $p) {
+                $p->wait(); $this->assertSame(0, $p->getExitCode(), $p->getErrorOutput()); $results[] = trim($p->getOutput());
+            }
+            return $results;
+        } finally {
+            foreach ($connections as $c) { fclose($c); } fclose($server);
+            foreach ($workers as $p) { if ($p->isRunning()) { $p->stop(); } }
+        }
+    }
+
+    public function test_duplicate_post_and_post_versus_period_lock_use_current_locked_state(): void
+    {
+        config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true]);
+        $maker = User::factory()->create(['role' => 'super_admin', 'status' => 'active']);
+        $reviewer = User::factory()->create(['role' => 'super_admin', 'status' => 'active']); $l = app(AccountingLedger::class);
+        $entity = $l->createEntity(['code' => 'RACE', 'name' => 'Synthetic concurrent ledger', 'finance_owner_id' => $reviewer->id], $maker);
+        $period = $l->configure($entity, 'periods', ['name' => 'Synthetic period', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], $maker);
+        $policy = $l->configure($entity, 'policies', ['framework' => 'Synthetic concurrency policy', 'effective_from' => '2026-01-01', 'effective_to' => '2026-12-31',
+            'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic performance evidence', 'commission_cost' => 'expense']], $maker);
+        $l->approvePolicy($entity, $policy, $reviewer);
+        $accounts = [];
+        foreach (['asset', 'equity'] as $type) { $accounts[] = $l->configure($entity, 'accounts', ['code' => $type, 'name' => 'Synthetic '.$type,
+            'type' => $type, 'normal_balance' => $type === 'asset' ? 'debit' : 'credit', 'posting' => true], $maker); }
+        DB::table('accounting_entities')->where('id', $entity)->update(['cutover_date' => '2026-01-01', 'cutover_approved_at' => now()]);
+        $prepare = function () use ($entity, $period, $policy, $accounts, $maker, $reviewer, $l): int {
+            $id = $l->draft($entity, ['command_key' => (string) Str::uuid(), 'period_id' => $period, 'policy_id' => $policy,
+                'document_date' => '2026-12-07', 'accounting_date' => '2026-12-07', 'source_reference' => 'Synthetic race reference',
+                'description' => 'Synthetic concurrent manual contribution', 'lines' => [
+                    ['account_id' => $accounts[0], 'debit' => '100.01', 'credit' => '0'], ['account_id' => $accounts[1], 'debit' => '0', 'credit' => '100.01']]], $maker);
+            $l->transition($entity, $id, 'submit', $maker); $l->transition($entity, $id, 'approve', $reviewer); return $id;
+        };
+        $first = $prepare(); $command = ['actor' => $maker->id, 'entity' => $entity, 'period' => $period, 'journal' => $first, 'action' => 'post'];
+        $this->assertSame(['posted', 'posted'], $this->race([$command, $command]));
+        $this->assertSame(1, DB::table('accounting_outbox')->count());
+        $this->assertSame(1, DB::table('accounting_audit_events')->where('action', 'journal.post')->count());
+        $this->assertSame('100.01', $l->trialBalance($entity, $maker)['debit']);
+        $second = $prepare(); $results = $this->race([[...$command, 'journal' => $second], [...$command, 'journal' => $second, 'action' => 'close']]);
+        $this->assertSame('closed', $results[1]); $this->assertContains($results[0], ['posted', 'blocked']);
+        $this->assertSame('closed', DB::table('accounting_periods')->find($period)->status);
+        $this->assertSame($results[0] === 'posted' ? 'posted' : 'approved', DB::table('accounting_journals')->find($second)->status);
+        $this->assertSame($results[0] === 'posted' ? 2 : 1, DB::table('accounting_outbox')->count());
+        $this->assertTrue($l->trialBalance($entity, $maker)['balanced']);
+    }
+}

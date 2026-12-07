@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\AccountingLedger;
+use Illuminate\Http\Request;
+
+class AccountingController extends Controller
+{
+    public function index(Request $request, AccountingLedger $ledger)
+    {
+        $v = $request->validate(['entity_id' => 'nullable|integer|min:1']);
+        return response()->json($ledger->overview(isset($v['entity_id']) ? (int) $v['entity_id'] : null, $request->user()));
+    }
+
+    public function entity(Request $request, AccountingLedger $ledger)
+    {
+        return response()->json(['id' => $ledger->createEntity($request->all(), $request->user())], 201);
+    }
+
+    public function configure(int $entity, string $kind, Request $request, AccountingLedger $ledger)
+    {
+        if ($kind === 'chart-proposal') {
+            abort_if(count($request->all()) > 0, 422);
+            $ledger->installChart($entity, $request->user());
+            return response()->json(['status' => 'proposal_installed', 'policy_approved' => false]);
+        }
+        return response()->json(['id' => $ledger->configure($entity, $kind, $request->all(), $request->user())], 201);
+    }
+
+    public function policy(int $entity, int $policy, Request $request, AccountingLedger $ledger)
+    {
+        abort_if(count($request->all()) > 0, 422);
+        $ledger->approvePolicy($entity, $policy, $request->user());
+        return response()->json(['status' => 'approved']);
+    }
+
+    public function draft(int $entity, Request $request, AccountingLedger $ledger)
+    {
+        return response()->json(['id' => $ledger->draft($entity, $request->all(), $request->user())], 201);
+    }
+
+    public function transition(int $entity, int $journal, string $action, Request $request, AccountingLedger $ledger)
+    {
+        abort_if(count($request->all()) > 0, 422);
+        $ledger->transition($entity, $journal, $action, $request->user());
+        return response()->json($ledger->journal($entity, $journal, $request->user()));
+    }
+
+    public function journal(int $entity, int $journal, Request $request, AccountingLedger $ledger)
+    {
+        return response()->json($ledger->journal($entity, $journal, $request->user()));
+    }
+
+    public function trialBalance(int $entity, Request $request, AccountingLedger $ledger)
+    {
+        return response()->json($ledger->trialBalance($entity, $request->user()));
+    }
+
+    public function reverse(int $entity, int $journal, Request $request, AccountingLedger $ledger)
+    {
+        return response()->json(['id' => $ledger->reverse($entity, $journal, $request->all(), $request->user())], 201);
+    }
+
+    public function period(int $entity, int $period, Request $request, AccountingLedger $ledger)
+    {
+        $ledger->periodLock($entity, $period, $request->all(), $request->user());
+        return response()->json(['status' => 'updated', 'certified_close' => false]);
+    }
+}
