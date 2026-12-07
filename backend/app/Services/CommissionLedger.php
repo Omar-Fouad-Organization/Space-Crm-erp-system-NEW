@@ -229,8 +229,20 @@ class CommissionLedger
         abort_unless($adjustment && $adjustment->status === 'approved', 422, 'Only approved authoritative adjustments can affect commission.');
         DB::table('deals')->where('id', $adjustment->deal_id)->lockForUpdate()->firstOrFail();
         $account = $this->account($adjustment->deal_id, true);
-        if (!$account || ($account->status !== 'active' && $adjustment->kind !== 'credit_note') || $adjustment->id <= $account->cutover_adjustment_id) {
+        if (!$account || ($account->status !== 'active' && $adjustment->kind !== 'credit_note')) {
             return;
+        }
+        if ($adjustment->id <= $account->cutover_adjustment_id) {
+            // Request order is not approval order: an older pending request may
+            // acquire its cash effect only AFTER the reviewed opening snapshot.
+            $opening = DB::table('commission_actions')->where('account_id', $account->id)
+                ->where('kind', 'historical_baseline')->where('status', 'approved')->first();
+            $payload = $opening ? json_decode($opening->payload, true, flags: JSON_THROW_ON_ERROR) : [];
+            abort_unless(isset($payload['opening_adjustment_ids']) && is_array($payload['opening_adjustment_ids']),
+                409, 'Historical adjustment membership requires an explicitly reviewed opening snapshot.');
+            if (in_array((int) $adjustment->id, array_map('intval', $payload['opening_adjustment_ids']), true)) {
+                return;
+            }
         }
         if (in_array($adjustment->kind, ['refund', 'receipt_reversal'], true)) {
             $lot = DB::table('commission_ledger_entries')->where('account_id', $account->id)

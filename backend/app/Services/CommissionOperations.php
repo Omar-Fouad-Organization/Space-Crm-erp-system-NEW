@@ -112,7 +112,8 @@ class CommissionOperations
                 abort_unless(!empty($v['new_salesperson_id']) && DB::table('users')->where('id', $v['new_salesperson_id'])->where('status', 'active')->whereIn('role', ['sales', 'management', 'super_admin'])->exists(), 422, 'Choose an active approved sales identity.');
             }
             if ($v['kind'] === 'historical_baseline') {
-                $this->validateBaseline($dealId, $payload);
+                $row = $this->validateBaseline($dealId, $payload);
+                $payload['opening_adjustment_ids'] = $row['approved_adjustment_ids'];
             }
             $id = (string) Str::uuid();
             $referenceKey = in_array($v['kind'], ['payout', 'recovery'], true)
@@ -192,7 +193,7 @@ class CommissionOperations
                     }
                 }
             }
-            DB::table('commission_actions')->where('id', $action->id)->update(['status' => $v['decision'], 'reviewed_by' => $user->id, 'review_note' => $v['review_note'], 'reviewed_at' => now()]);
+            DB::table('commission_actions')->where('id', $action->id)->update(['account_id' => $account?->id, 'status' => $v['decision'], 'reviewed_by' => $user->id, 'review_note' => $v['review_note'], 'reviewed_at' => now()]);
             app(CrmService::class)->audit('commissions', $account?->commission_id ?? $payload['commission_id'], 'ledger_'.$v['decision'], $user->id, null, ['command' => $action->id, 'kind' => $action->kind]);
             return $this->present(DB::table('commission_actions')->find($action->id));
         }, 3);

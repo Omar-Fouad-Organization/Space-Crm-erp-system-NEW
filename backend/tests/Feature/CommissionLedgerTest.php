@@ -270,6 +270,33 @@ class CommissionLedgerTest extends TestCase
         $this->assertSame('50.00', DB::table('commissions')->find($c->id)->amount);
     }
 
+    public function test_pending_before_baseline_refund_approved_afterwards_is_not_skipped_by_request_id(): void
+    {
+        config(['commission_ledger.enabled' => false]);
+        $f = $this->fixture('1000'); $p = $this->receipt($f, '300');
+        $workflow = app(WorkflowService::class);
+        $pending = $workflow->request(['kind' => 'refund', 'deal_id' => $f['deal']['id'], 'payment_id' => $p->id,
+            'amount' => '80', 'reason' => 'Synthetic refund pending before opening review'], $this->admin);
+        $prior = $this->correction($f, 'credit_note', '10');
+        $this->assertGreaterThan($pending['id'], $prior->id);
+        config(['commission_ledger.enabled' => true]);
+        $row = collect(app(\App\Services\CommissionReconciliation::class)->report()['deals'])->firstWhere('deal_id', $f['deal']['id']);
+        $c = DB::table('commissions')->where('deal_id', $f['deal']['id'])->first();
+        $request = app(CommissionOperations::class)->request(['kind' => 'historical_baseline', 'commission_id' => $c->id,
+            'salesperson_id' => $this->sales->id, 'snapshot_sha256' => $row['snapshot_sha256'],
+            'baseline_lots' => [['payment_id' => $p->id, 'earned' => '15', 'approved' => '0', 'paid' => '0', 'recovered' => '0']],
+            'reason' => 'Synthetic opening excludes still pending refund', 'idempotency_key' => (string) Str::uuid()], $this->admin);
+        app(CommissionOperations::class)->review($request['id'], ['decision' => 'approved', 'review_note' => 'Independent opening source membership verified'], $this->manager);
+        $ledger = app(CommissionLedger::class); $account = $ledger->account($f['deal']['id']);
+        $this->assertSame($account->id, DB::table('commission_actions')->find($request['id'])->account_id);
+        $ledger->adjustment($prior, $this->manager->id);
+        $this->assertSame(1500, $ledger->balances($account->id)['earned_delta']);
+        $workflow->review($pending['id'], ['decision' => 'approved', 'review_note' => 'Approve pending refund after opening baseline'], $this->manager);
+        $ledger->adjustment(DB::table('workflow_requests')->find($pending['id']), $this->manager->id);
+        $this->assertSame(1100, $ledger->balances($account->id)['earned_delta']);
+        $this->assertSame(1, DB::table('commission_ledger_entries')->where('kind', 'reversal')->count());
+    }
+
     public function test_future_offset_is_explicit_reviewed_and_not_a_cash_or_salary_deduction(): void
     {
         $old = $this->fixture('1000'); $p = $this->receipt($old, '1000');
