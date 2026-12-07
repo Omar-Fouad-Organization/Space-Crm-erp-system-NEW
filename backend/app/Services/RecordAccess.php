@@ -6,6 +6,10 @@ class RecordAccess
     public function query(string $resource, $user)
     {
         $q = app(ExhibitionAccess::class)->apply(DB::table($resource), $resource, $user);
+        if ($resource === 'commissions' && app(PermissionPolicy::class)->enabled()
+            && !app(PermissionPolicy::class)->allows('commissions.view_all', $user)) {
+            return $q->where('salesperson_id', $user->id);
+        }
         if (
             $user->role === 'super_admin' ||
             ($user->role === 'management' && !app(PermissionPolicy::class)->scoped($user)) ||

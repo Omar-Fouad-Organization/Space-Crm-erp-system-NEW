@@ -25,6 +25,11 @@ class PermissionPolicy
     {
         $entry = $this->registry()[$permission] ?? null;
         if (!$entry) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Unknown or future permission.'];
+        if (str_starts_with($permission, 'commissions.ledger.') && (!$this->enabled() || !config('commission_ledger.enabled'))) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Receipt-linked commission policy is inactive.'];
+        if ((str_starts_with($permission,'b2b.hosted.') || str_starts_with($permission,'b2b.onsite.')) && !config('b2b.onsite_enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Hosted and on-site operations are not activated.'];
+        if (str_starts_with($permission, 'sponsor_delivery.') && (!$this->enabled() || !config('sponsor_delivery.enabled'))) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Sponsorship deliverables require activation and granular authorization.'];
+        if (str_starts_with($permission,'b2b.readiness.') && !config('b2b.readiness_enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Operational readiness is not activated.'];
+        if (str_starts_with($permission,'b2b.portal.') && !config('participant_portal.enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Participant portals are not activated.'];
         if (($entry['feature'] ?? null) === 'website_cms' && (!$this->enabled() || !config('cms_gateway.enabled'))) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Website management requires an approved authorization and CMS activation.'];
         if (($entry['feature'] ?? null) === 'intake' && (!$this->enabled() || !config('intake.enabled'))) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Registration integration is not activated.'];
         if (isset($entry['unavailable_reason'])) return ['allowed'=>false,'source'=>'unavailable','reason'=>$entry['unavailable_reason']];
@@ -38,6 +43,13 @@ class PermissionPolicy
         $reason = $overridden ? ($allowed ? 'Individual grant.' : 'Explicit individual denial.') : ($allowed ? 'Inherited from organizational role.' : 'Not included in organizational role.');
         if ($allowed && $this->enabled()) {
             $dependencies = [];
+            if ($permission === 'commissions.view_all' || str_starts_with($permission, 'commissions.ledger.')) $dependencies = ['commissions.view', 'financial.fields.view'];
+            if ($permission === 'profitability.view' && config('commission_ledger.enabled')) $dependencies[] = 'commissions.view_all';
+            if (in_array($permission,['visitors.gate.manual','visitors.gate.reenter'],true)) $dependencies[]='visitors.gate.scan';
+            if (str_starts_with($permission,'visitors.attendance.')) {
+                $dependencies[] = 'visitors.view';
+                if ($permission !== 'visitors.attendance.view') { $dependencies[] = 'visitors.attendance.view'; }
+            }
             if (($entry['feature'] ?? null) === 'b2b' && $permission !== 'b2b.view') {
                 $dependencies[] = 'b2b.view';
                 if (str_starts_with($permission,'b2b.matches.') || str_starts_with($permission,'b2b.meetings.') || str_starts_with($permission,'b2b.results.')) $dependencies[]='b2b.buyers.view';

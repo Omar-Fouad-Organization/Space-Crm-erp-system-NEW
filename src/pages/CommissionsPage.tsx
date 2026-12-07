@@ -28,8 +28,10 @@ import { toast } from '@/hooks/use-toast';
 import SupabaseService, { settingsService } from '@/services/supabaseService';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/AuthContext';
+import {CommissionLedgerWorkspace} from '@/components/finance/CommissionLedgerWorkspace';
 
 interface CommissionSchedule {
+  commission_ledger_active?: boolean;
   sales_person_name?:string;
   id: string;
   deal_id: string;
@@ -264,6 +266,8 @@ export default function Commissions() {
 
         </div>
 
+        <CommissionLedgerWorkspace/>
+        <p className="text-sm text-muted-foreground">Historical commission register: stored contract entitlements below are not receipt-linked earnings. Existing records require an explicitly reviewed opening baseline.</p>
         {/* Summary Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
 
@@ -523,7 +527,7 @@ export default function Commissions() {
                           </div>
 
                           <div className="flex items-center space-x-2">
-                            {commission.status === 'pending' && can('commissions.approve') && (
+                            {commission.status === 'pending' && !commission.commission_ledger_active && can('commissions.approve') && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -534,7 +538,7 @@ export default function Commissions() {
                                 Approve
                               </Button>
                             )}
-                            {commission.status === 'approved' && can('commissions.pay') && (
+                            {commission.status === 'approved' && !commission.commission_ledger_active && can('commissions.pay') && (
                               <Button
                                 variant="outline"
                                 size="sm"

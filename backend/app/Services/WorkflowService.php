@@ -35,6 +35,10 @@ class WorkflowService
     }
     public function approved(string $kind, int $deal): int
     {
+        if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) {
+            return DB::table('workflow_requests')->where('deal_id', $deal)->where('kind', $kind)->where('status', 'approved')->lockForUpdate()->get()
+                ->reduce(fn ($sum, $row) => $sum + $this->crm->cents($row->amount ?? '0'), 0);
+        }
         $cache = FinancialSnapshot::get();
         if (isset($cache["deals"][$deal])) {
             return $cache["approved"][$deal][$kind] ?? 0;
@@ -53,6 +57,7 @@ class WorkflowService
     }
     public function scheduleCredit(int $id): int
     {
+        if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->scheduleCash($id)['credits'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["schedules"][$id])) {
             return $cache["credits"][$id] ?? 0;
@@ -67,6 +72,7 @@ class WorkflowService
     }
     public function received(int $deal): int
     {
+        if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->cash($deal)['net'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["deals"][$deal])) {
             return ($cache["gross"][$deal] ?? 0) -
@@ -87,6 +93,7 @@ class WorkflowService
     }
     public function scheduleReceived(int $schedule): int
     {
+        if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->scheduleCash($schedule)['net'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["schedules"][$schedule])) {
             return ($cache["bySchedule"][$schedule] ?? 0) -
@@ -160,6 +167,9 @@ class WorkflowService
             $v["amount"] = null;
         }
         $this->validateLinks($v);
+        if ($v['kind'] === 'commission_recovery' && app(CommissionLedger::class)->enabled()) {
+            $this->fail('Use the independently reviewed receipt-linked employee recovery ledger; historical records require an explicit baseline.');
+        }
         $v["payload"] = json_encode($v["payload"] ?? []);
         $v["requested_by"] = $user->id;
         $v["created_at"] = now();
@@ -254,6 +264,7 @@ class WorkflowService
                 ->lockForUpdate()
                 ->first();
             if ($v["decision"] === "approved") {
+                app(CommissionLedger::class)->guardFinancialWrite($deal->id);
                 $this->validateLinks((array) $w);
                 $amount = $this->crm->cents($w->amount ?? 0);
                 if (in_array($w->kind, ["refund", "receipt_reversal"])) {
@@ -268,6 +279,11 @@ class WorkflowService
                             ->where("status", "approved")
                             ->sum("amount"),
                     );
+                    if (app(CommissionLedger::class)->enabled()) {
+                        $used = DB::table('workflow_requests')->where('payment_id', $payment->id)
+                            ->whereIn('kind', ['refund', 'receipt_reversal'])->where('status', 'approved')->lockForUpdate()->get()
+                            ->reduce(fn ($sum, $row) => $sum + $this->crm->cents($row->amount), 0);
+                    }
                     if (
                         $amount + $used > $this->crm->cents($payment->amount) ||
                         $amount > $this->received($deal->id)
@@ -379,10 +395,12 @@ class WorkflowService
                         $data["amount"] = (string) $net->plus($tax);
                     }
                     $this->crm->approvedChange = true;
+                    $this->crm->approvedWorkflowId = $id;
                     try {
                         $this->crm->save("deals", $data, $user, $deal->id);
                     } finally {
                         $this->crm->approvedChange = false;
+                        $this->crm->approvedWorkflowId = null;
                     }
                 }
             }
@@ -396,6 +414,7 @@ class WorkflowService
                     "updated_at" => now(),
                 ]);
             $after = DB::table("workflow_requests")->find($id);
+            if ($after->status === 'approved' && in_array($after->kind, ['refund', 'receipt_reversal', 'credit_note'], true)) app(CommissionLedger::class)->adjustment($after, $user->id);
             $this->crm->audit(
                 "workflow_requests",
                 $id,

@@ -3,6 +3,21 @@ use App\Http\Controllers\CrmController;
 use App\Http\Controllers\SessionController;
 use App\Http\Middleware\CrmAuthenticated;
 use Illuminate\Support\Facades\Route;
+Route::prefix('api/commission-ledger')->middleware([CrmAuthenticated::class, 'throttle:120,1,commission-ledger'])->group(function () {
+    $controller = \App\Http\Controllers\CommissionLedgerController::class;
+    Route::get('/', [$controller, 'index']);
+    Route::get('{id}/history', [$controller, 'history'])->whereNumber('id');
+    Route::post('requests', [$controller, 'request']);
+    Route::post('requests/{id}/review', [$controller, 'review'])->whereUuid('id');
+});
+Route::prefix('api/participant-administration')->middleware([CrmAuthenticated::class,'throttle:60,1,portal-staff'])->group(function(){
+    Route::get('/',[\App\Http\Controllers\ParticipantAdministrationController::class,'index']);
+    Route::post('command',[\App\Http\Controllers\ParticipantAdministrationController::class,'command']);
+    Route::get('amendments/{id}',[\App\Http\Controllers\ParticipantAdministrationController::class,'amendment']);
+    Route::get('requests/{id}',[\App\Http\Controllers\ParticipantAdministrationController::class,'requestDetails']);
+    Route::get('amendments/{id}/files/{file}',[\App\Http\Controllers\ParticipantAdministrationController::class,'file']);
+    Route::get('audit',[\App\Http\Controllers\ParticipantAdministrationController::class,'audit']);
+});
 Route::prefix('api')->group(function () {
     Route::post('password/forgot',[\App\Http\Controllers\SecurityController::class,'forgot'])->middleware('throttle:3,1,crm-recovery');
     Route::post('password/reset',[\App\Http\Controllers\SecurityController::class,'reset'])->middleware('throttle:5,1,crm-reset');
@@ -54,11 +69,28 @@ Route::prefix('api')->group(function () {
     });
 });
 
+Route::prefix('api/sponsor-delivery')->middleware([CrmAuthenticated::class, 'throttle:120,1,sponsor-delivery'])->group(function () {
+    $controller = \App\Http\Controllers\SponsorDeliveryController::class;
+    Route::get('/', [$controller, 'index']);
+    Route::get('{deal}', [$controller, 'show'])->whereNumber('deal');
+    Route::get('{deal}/{item}/history', [$controller, 'history'])->whereNumber(['deal', 'item']);
+    Route::post('{deal}', [$controller, 'command'])->whereNumber('deal');
+});
+
 // Dedicated controller enforces module + action + exhibition + record scope.
 Route::prefix('api/b2b')->middleware([CrmAuthenticated::class,'throttle:120,1,b2b-staff'])->group(function () {
     $c=\App\Http\Controllers\B2BController::class;
     Route::get('/',[$c,'index']);
     Route::get('sources',[$c,'sources']);
+    Route::get('followup-tasks/{id}',[\App\Http\Controllers\B2BOperationsController::class,'followupContext'])->whereNumber('id');
+    Route::post('followup-tasks/{id}',[\App\Http\Controllers\B2BOperationsController::class,'createFollowup'])->whereNumber('id');
+    Route::get('readiness/{event}',[\App\Http\Controllers\ExhibitorReadinessController::class,'index'])->whereNumber('event');
+    Route::post('readiness/{event}/requirements',[\App\Http\Controllers\ExhibitorReadinessController::class,'configure'])->whereNumber('event');
+    Route::post('readiness/{event}/{deal}/review',[\App\Http\Controllers\ExhibitorReadinessController::class,'review'])->whereNumber(['event','deal']);
+    Route::post('readiness/{event}/{deal}/handover',[\App\Http\Controllers\ExhibitorReadinessController::class,'handover'])->whereNumber(['event','deal']);
+    Route::get('readiness/{event}/{deal}/documents/{revision}',[\App\Http\Controllers\ExhibitorReadinessController::class,'document'])->whereNumber(['event','deal','revision']);
+    Route::get('operations',[\App\Http\Controllers\B2BOperationsController::class,'index']);
+    Route::post('operations/{action}/{id}',[\App\Http\Controllers\B2BOperationsController::class,'command'])->where('action','hosted|benefit|arrival|meeting')->whereNumber('id');
     Route::get('export',[$c,'export'])->middleware('throttle:5,1,b2b-export');
     Route::get('participants/{id}',[$c,'show'])->whereNumber('id');
     Route::post('{action}/{id?}',[$c,'command'])->where('action','enroll|profile|review|decision|generate|transition|schedule|meeting|program|category|location|window|representative|concierge')->whereNumber('id');
@@ -66,6 +98,18 @@ Route::prefix('api/b2b')->middleware([CrmAuthenticated::class,'throttle:120,1,b2
 
 // Dedicated controller enforces module + action + exhibition + record scope.
 Route::prefix('api/intake')->middleware([CrmAuthenticated::class,'throttle:120,1,intake-staff'])->group(function(){
+    $attendance=\App\Http\Controllers\VisitorAttendanceController::class;
+    $gate=\App\Http\Controllers\VisitorTicketController::class;
+    Route::get('gate',[$gate,'policy']);Route::put('gate/policy',[$gate,'configure']);
+    Route::post('gate/scan',[$gate,'scan'])->middleware('throttle:90,1,visitor-gate');
+    Route::post('gate/lookup',[$gate,'lookup'])->middleware('throttle:10,1,visitor-gate-lookup');
+    Route::post('gate/manual',[$gate,'manual'])->middleware('throttle:10,1,visitor-gate-manual');
+    Route::post('tickets/{id}',[$gate,'change'])->whereNumber('id');
+    Route::get('attendance',[$attendance,'index']);
+    Route::get('attendance/exceptions',[$attendance,'exceptions']);
+    Route::post('attendance/export',[$attendance,'export'])->middleware('throttle:5,1,attendance-export');
+    Route::get('attendance/visitors/{id}',[$attendance,'history'])->whereNumber('id');
+    Route::post('attendance/reviews/{id}',[$attendance,'review'])->whereNumber('id');
     $c=\App\Http\Controllers\IntakeController::class;
     Route::get('submissions',[$c,'index']);Route::get('submissions/{id}',[$c,'show'])->whereNumber('id');
     Route::get('submissions/{id}/staff',[$c,'staff'])->whereNumber('id');Route::post('submissions/{id}',[$c,'update'])->whereNumber('id');

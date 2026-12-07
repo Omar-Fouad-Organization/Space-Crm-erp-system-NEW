@@ -38,7 +38,8 @@ class CrmController extends Controller
                 $resources[$name]=[...$resources[$name],'actions'=>$actions,'can_create'=>$actions['create'],'can_edit'=>$actions['edit'],'can_write'=>$actions['create']||$actions['edit'],'can_delete'=>$actions['delete']];
             }
         }
-        return ['resources'=>$resources,'settings'=>DB::table('settings')->first(),'user'=>$r->user(),'authorization'=>app(\App\Services\PermissionPolicy::class)->contract($r->user())];
+        return ['resources'=>$resources,'settings'=>DB::table('settings')->first(),'user'=>$r->user(),'authorization'=>app(\App\Services\PermissionPolicy::class)->contract($r->user()),
+            'features'=>['cash_commissions'=>app(\App\Services\CommissionLedger::class)->enabled()]];
     }
     public function index(Request $r,string $resource) {
         return DB::transaction(function()use($r,$resource){

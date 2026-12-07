@@ -79,7 +79,11 @@ class WorkspaceController extends Controller
             }
             $overdue += min($left, $late);
         }
-        $commission = DB::table("commissions")->whereIn("deal_id", $ids)->get();
+        $commission = (app(\App\Services\PermissionPolicy::class)->enabled()
+            ? app(\App\Services\CommissionAccess::class)->commissions($r->user()) : DB::table('commissions'))->whereIn('deal_id', $ids)->get();
+        $commissionAccounts = app(\App\Services\CommissionLedger::class)->enabled()
+            ? app(\App\Services\CommissionAccess::class)->accounts($r->user())->whereIn('deal_id', $ids)->get() : collect();
+        $commission = $commission->whereNotIn('id', $commissionAccounts->pluck('commission_id'));
         $pending =
             $this->crm->cents(
                 $commission->where("status", "pending")->sum("amount"),
@@ -92,6 +96,12 @@ class WorkspaceController extends Controller
             $paid +=
                 $this->crm->cents($c->amount) -
                 $this->work->approved("commission_recovery", $c->deal_id);
+        }
+        foreach ($commissionAccounts as $account) {
+            $summary = app(\App\Services\CommissionStatement::class)->summary($account,
+                app(\App\Services\CommissionAccess::class)->allEmployees($r->user()) ? null : $r->user()->id);
+            $pending += $this->crm->cents($summary['balances']['outstanding']);
+            $paid += $this->crm->cents($summary['balances']['cash_paid']) - $this->crm->cents($summary['balances']['cash_recovered']);
         }
         $previousFrom = $from->copy()->subDays($v["days"] ?? 30);
         $previousTo = $from->copy()->subDay()->toDateString();
@@ -621,6 +631,11 @@ class WorkspaceController extends Controller
                     }
                     $cash += $this->work->received($d->id);
                     if ($d->status === "closed_won") {
+                        $commissionAccount = app(\App\Services\CommissionLedger::class)->account($d->id);
+                        if ($commissionAccount) {
+                            $commissions += app(\App\Services\CommissionLedger::class)->balances($commissionAccount->id)['potential_delta'];
+                            continue;
+                        }
                         $commissions +=
                             $this->crm->cents(
                                 DB::table("commissions")

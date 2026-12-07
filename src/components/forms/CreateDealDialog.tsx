@@ -1,5 +1,6 @@
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api} from '@/crm/api';
+import {dealPricingPreview} from '@/lib/commercialViews';
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -81,6 +82,14 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   const { formatAmount } = useCurrency();
   const { userId, userName, userEmail } = useUserTracking();
   const [loading, setLoading] = useState(false);
+  const [cashPolicy, setCashPolicy] = useState<boolean|null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    apiMetadata().then(m => { if (active) setCashPolicy(Boolean(m.features?.cash_commissions)); })
+      .catch(error => toast({title:'Pricing policy unavailable',description:(error as Error).message,variant:'destructive'}));
+    return () => { active = false; };
+  }, [isOpen]);
   const [activeTab, setActiveTab] = useState('basic');
 
   // Booth and Sponsorship data
@@ -118,32 +127,14 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
 
   // Auto-calculate financial values
   useEffect(() => {
-    const basePrice = parseFloat(formData.base_price) || 0;
-    const discountPercentage = parseFloat(formData.discount_percentage) || 0;
-    const taxPercentage = parseFloat(formData.tax_percentage) || 0;
-    const commissionPercentage = parseFloat(formData.commission_percentage) || 0;
-
-    const discountAmount = (basePrice * discountPercentage) / 100;
-    const subtotal = basePrice - discountAmount;
-    const taxAmount = (subtotal * taxPercentage) / 100;
-    const totalAmount = subtotal + taxAmount;
-
-    // FIXED: Commission should be calculated from base_price, not total_amount
-    const commissionAmount = (basePrice * commissionPercentage) / 100;
-
-    console.log('💰 COMMISSION CALC:', {
-      basePrice,
-      commissionPercentage,
-      commissionAmount: commissionAmount.toFixed(2),
-      note: 'Commission = base_price × percentage'
-    });
+    if (cashPolicy === null) return;
+    const preview = dealPricingPreview(formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, cashPolicy);
+    if (!preview) return;
+    const totalAmount = Number(preview.total_amount);
 
     setFormData(prev => ({
       ...prev,
-      discount_amount: discountAmount.toFixed(2),
-      tax_amount: taxAmount.toFixed(2),
-      commission_amount: commissionAmount.toFixed(2),
-      total_amount: totalAmount.toFixed(2)
+      ...preview
     }));
 
     // Update installment amounts
@@ -158,7 +149,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         installments: updatedInstallments
       }));
     }
-  }, [formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, formData.payment_plan_type]);
+  }, [formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, formData.payment_plan_type, cashPolicy]);
 
   // Load booth data directly from Booths page using boothService
   const loadBooths = async()=>{setLoadingBooths(true);try{const rows=await boothService.getAll();setBooths(rows.filter(b=>(!formData.exhibition_id||b.exhibition_id===formData.exhibition_id)&&b.status==='Available'));}catch(error){toast({title:'Booths unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingBooths(false);}};
@@ -281,6 +272,10 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   // Handle form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cashPolicy === null) {
+      toast({title:'Pricing policy unavailable',description:'Load the approved pricing policy before saving.',variant:'destructive'});
+      return;
+    }
 
     console.log('🚀 ENHANCED: Form submitted');
 
@@ -1169,7 +1164,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                 )}
 
                 {/* CREATE DEAL BUTTON - ALWAYS VISIBLE */}
-                <Button type="submit" disabled={loading} className="crm-button-primary">
+                <Button type="submit" disabled={loading || cashPolicy === null} className="crm-button-primary">
                   {loading ? (
                     <>
                       <Loader2 className="h-4 w-4 mr-2 animate-spin" />
