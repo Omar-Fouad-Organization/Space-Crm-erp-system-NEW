@@ -5,6 +5,7 @@ Route::prefix('internal/intake')->middleware([\App\Http\Middleware\AuthenticateI
     Route::post('accept',[IntakeReceiverController::class,'accept']);
     Route::post('controls',[IntakeReceiverController::class,'controls']);
     Route::post('status',[IntakeReceiverController::class,'status']);
+    Route::post('ticket',[\App\Http\Controllers\VisitorTicketController::class,'issue']);
 });
 
 // Separate purpose, key ring and nonce namespace; never employee authentication.

@@ -20,7 +20,7 @@ class IntakeTransport
 
     public function send(string $operation, array $payload): array
     {
-        abort_unless(in_array($operation,['accept','controls','status','monitor','replay','manifest'],true),422);
+        abort_unless(in_array($operation,['accept','controls','status','monitor','replay','manifest','visitor-proof'],true),422);
         $origin = rtrim((string)config('intake.peer_url'),'/');
         $parts = parse_url($origin);
         $local = app()->environment(['local','testing']) && in_array($parts['host']??'',['127.0.0.1','localhost'],true);

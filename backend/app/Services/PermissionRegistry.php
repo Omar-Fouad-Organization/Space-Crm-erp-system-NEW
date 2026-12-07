@@ -103,6 +103,9 @@ class PermissionRegistry
                 $registry[$family.'.'.$action] = [...$this->entry('Registrations '.ucfirst($family), ucfirst(str_replace('_',' ',$action)), ['super_admin']), 'feature'=>'intake'];
             }
         }
+        foreach (['gate.scan','gate.manual','gate.reenter','tickets.manage'] as $action) {
+            $registry['visitors.'.$action] = [...$this->entry('Visitor tickets and gate', ucfirst($action), ['super_admin']), 'feature'=>'intake'];
+        }
         foreach (['view','reconcile','export'] as $action) {
             $registry['visitors.attendance.'.$action] = [...$this->entry('Visitor attendance', ucfirst($action), ['super_admin']), 'feature'=>'intake'];
         }

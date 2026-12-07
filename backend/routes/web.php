@@ -99,6 +99,12 @@ Route::prefix('api/b2b')->middleware([CrmAuthenticated::class,'throttle:120,1,b2
 // Dedicated controller enforces module + action + exhibition + record scope.
 Route::prefix('api/intake')->middleware([CrmAuthenticated::class,'throttle:120,1,intake-staff'])->group(function(){
     $attendance=\App\Http\Controllers\VisitorAttendanceController::class;
+    $gate=\App\Http\Controllers\VisitorTicketController::class;
+    Route::get('gate',[$gate,'policy']);Route::put('gate/policy',[$gate,'configure']);
+    Route::post('gate/scan',[$gate,'scan'])->middleware('throttle:90,1,visitor-gate');
+    Route::post('gate/lookup',[$gate,'lookup'])->middleware('throttle:10,1,visitor-gate-lookup');
+    Route::post('gate/manual',[$gate,'manual'])->middleware('throttle:10,1,visitor-gate-manual');
+    Route::post('tickets/{id}',[$gate,'change'])->whereNumber('id');
     Route::get('attendance',[$attendance,'index']);
     Route::get('attendance/exceptions',[$attendance,'exceptions']);
     Route::post('attendance/export',[$attendance,'export'])->middleware('throttle:5,1,attendance-export');

@@ -45,6 +45,7 @@ class PermissionPolicy
             $dependencies = [];
             if ($permission === 'commissions.view_all' || str_starts_with($permission, 'commissions.ledger.')) $dependencies = ['commissions.view', 'financial.fields.view'];
             if ($permission === 'profitability.view' && config('commission_ledger.enabled')) $dependencies[] = 'commissions.view_all';
+            if (in_array($permission,['visitors.gate.manual','visitors.gate.reenter'],true)) $dependencies[]='visitors.gate.scan';
             if (str_starts_with($permission,'visitors.attendance.')) {
                 $dependencies[] = 'visitors.view';
                 if ($permission !== 'visitors.attendance.view') { $dependencies[] = 'visitors.attendance.view'; }
