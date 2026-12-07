@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\{AccountingLedger, AccountingSalesPosting};
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\{Artisan, DB};
+use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
+use Tests\Support\SalesLedgerFixture;
+use Tests\TestCase;
+
+class AccountingSalesConcurrencyTest extends TestCase
+{
+    use DatabaseMigrations;
+    protected function tearDown(): void
+    {
+        if (!$this->app?->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1'
+            || DB::selectOne('SELECT DATABASE() AS n')->n !== 'space_crm_test') { throw new \RuntimeException('Refusing non-disposable cleanup.'); }
+        Artisan::call('migrate:fresh', ['--force' => true]); parent::tearDown();
+        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+    }
+
+    private function race(array $commands): array
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);
+        $barrier = 'tcp://'.stream_socket_get_name($server, false); $db = config('database.connections.mysql');
+        $env = ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'mysql', 'DB_URL' => '', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => (string) $db['port'],
+            'DB_DATABASE' => 'space_crm_test', 'DB_USERNAME' => $db['username'], 'DB_PASSWORD' => $db['password'], 'CACHE_STORE' => 'array'];
+        $workers = []; $connections = []; $out = [];
+        try {
+            foreach ($commands as $index => $command) {
+                $p = new Process([PHP_BINARY, base_path('tests/Support/sales-posting-worker.php')], base_path(), $env);
+                $p->setInput(json_encode(['barrier' => $barrier, 'worker_index' => $index, ...$command], JSON_THROW_ON_ERROR)); $p->setTimeout(45); $p->start(); $workers[] = $p;
+            }
+            foreach ($workers as $p) {
+                $c = stream_socket_accept($server, 20); $this->assertNotFalse($c); stream_set_timeout($c, 10);
+                $ready = trim(fgets($c)); $this->assertMatchesRegularExpression('/^ready:[0-9]+$/D', $ready); $index = (int) substr($ready, 6);
+                $this->assertArrayHasKey($index, $workers); $this->assertArrayNotHasKey($index, $connections); $connections[$index] = $c;
+            }
+            foreach ($connections as $c) { fwrite($c, "go\n"); }
+            foreach ($workers as $p) { $p->wait(); $this->assertSame(0, $p->getExitCode(), $p->getErrorOutput()); $out[] = trim($p->getOutput()); }
+            return $out;
+        } finally {
+            foreach ($connections as $c) { fclose($c); } fclose($server);
+            foreach ($workers as $p) { if ($p->isRunning()) { $p->stop(); } }
+        }
+    }
+
+    public function test_competing_enrollment_allocation_and_duplicate_post_use_current_locked_sources(): void
+    {
+        $f = new SalesLedgerFixture; $s = app(AccountingSalesPosting::class); $l = app(AccountingLedger::class);
+        $a = $s->prepare($f->entity, 'enrollments', $f->enrollInput, $f->maker);
+        $b = $s->prepare($f->entity, 'enrollments', [...$f->enrollInput, 'command_key' => (string) Str::uuid()], $f->maker);
+        $base = ['entity' => $f->entity, 'actor' => $f->reviewer->id];
+        $results = $this->race([[...$base, 'action' => 'enrollments', 'source' => $a], [...$base, 'action' => 'enrollments', 'source' => $b]]);
+        sort($results); $this->assertSame(['approved', 'blocked'], $results);
+        $this->assertSame(1, DB::table('accounting_sales_enrollments')->where('status', 'approved')->count());
+        $en = DB::table('accounting_sales_enrollments')->where('status', 'approved')->value('id');
+        $a = $s->prepare($f->entity, 'invoices', $f->common($en) + ['crm_invoice_id' => $f->invoiceRef, 'tax_version_id' => $f->tax], $f->maker);
+        $b = $s->prepare($f->entity, 'invoices', $f->common($en) + ['crm_invoice_id' => $f->invoiceRef, 'tax_version_id' => $f->tax], $f->maker);
+        $results = $this->race([[...$base, 'action' => 'invoices', 'source' => $a], [...$base, 'action' => 'invoices', 'source' => $b]]);
+        sort($results); $this->assertSame(['approved', 'blocked'], $results);
+        $invoice = DB::table('accounting_sales_invoices')->where('status', 'issued')->value('id');
+        $journal = DB::table('accounting_sales_events')->where('kind', 'invoice')->where('source_id', $invoice)->value('journal_id'); $f->post($journal);
+        $payment = $f->payment();
+        $clearInput = ['payment_id' => $payment, 'cleared_on' => '2026-12-08', 'evidence_reference' => 'Synthetic independent clearing proof reference'];
+        $a = $s->prepare($f->entity, 'clearings', $f->common($en) + $clearInput + ['clearing_reference' => 'SYNTHETIC-CLEAR-RACE-A'], $f->maker);
+        $b = $s->prepare($f->entity, 'clearings', $f->common($en) + $clearInput + ['clearing_reference' => 'SYNTHETIC-CLEAR-RACE-B'], $f->maker);
+        $results = $this->race([[...$base, 'action' => 'clearings', 'source' => $a], [...$base, 'action' => 'clearings', 'source' => $b]]);
+        sort($results); $this->assertSame(['approved', 'blocked'], $results);
+        $clearing = DB::table('accounting_sales_clearings')->where('status', 'confirmed')->value('id');
+        $journal = DB::table('accounting_sales_events')->where('kind', 'clearing')->where('source_id', $clearing)->value('journal_id'); $f->post($journal);
+        $a = $s->prepare($f->entity, 'allocations', $f->common($en) + ['invoice_id' => $invoice, 'clearing_id' => $clearing, 'amount' => '4000'], $f->maker);
+        $b = $s->prepare($f->entity, 'allocations', $f->common($en) + ['invoice_id' => $invoice, 'clearing_id' => $clearing, 'amount' => '4000'], $f->maker);
+        $results = $this->race([[...$base, 'action' => 'allocations', 'source' => $a], [...$base, 'action' => 'allocations', 'source' => $b]]);
+        sort($results); $this->assertSame(['approved', 'blocked'], $results);
+        $this->assertSame(400000, (int) DB::table('accounting_sales_allocations')->where('status', 'approved')->sum('gross_minor'));
+        $this->assertSame(3, DB::table('accounting_customer_entries')->count());
+        $allocation = DB::table('accounting_sales_allocations')->where('status', 'approved')->value('id');
+        $journal = DB::table('accounting_sales_events')->where('kind', 'allocation')->where('source_id', $allocation)->value('journal_id');
+        $l->transition($f->entity, $journal, 'submit', $f->maker); $l->transition($f->entity, $journal, 'approve', $f->reviewer);
+        $command = ['entity' => $f->entity, 'actor' => $f->maker->id, 'action' => 'post', 'source' => $journal];
+        $this->assertSame(['posted', 'posted'], $this->race([$command, $command]));
+        $this->assertSame(3, DB::table('accounting_outbox')->count()); $this->assertSame(5, DB::table('accounting_customer_entries')->count());
+        $this->assertTrue($l->trialBalance($f->entity, $f->maker)['balanced']);
+    }
+}

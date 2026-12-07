@@ -4,6 +4,14 @@ import assert from 'node:assert/strict';
 // Phase 6.3 permits only removal of the exact redundant edit-dialog mount.
 // Every other byte of each locked business page/layout remains protected.
 export function expectedPreservedSource(path, before) {
+  // Reviewed accounting correction: Cairo civil receipt dates only. All markup,
+  // classes, fields, dialogs, money calculations and UTC event timestamps stay locked.
+  if (path === 'src/pages/Payments.tsx') {
+    return before.replace("import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';",
+      "import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';\nimport {cairoDate} from '@/lib/accountingDate';")
+      .replace('paid_date:new Date().toISOString().slice(0,10)', 'paid_date:cairoDate()')
+      .replace('status.toLowerCase(),new Date().toISOString().slice(0,10)', 'status.toLowerCase(),cairoDate()');
+  }
   // Stage 4 adds a native commission statement, explicit historical labels and reviewed financial command gates.
   const stage4={"src/pages/FinancePage.tsx":"e03424581a2a3b4d422126de21c7de99a948c9218bfc070a0545263e6b28114c","src/pages/CommissionsPage.tsx":"6ce334fa1aeafc50035ec1f957e979b18d92dc5c3f85f00013bf601c2b4f1eb3","src/pages/DealDetailPage.tsx":"c8802f643eb324ae18ce5d2f0f327270678050abb4fa281e63dc703e52cd8e04","src/pages/DealsPage.tsx":"c952d25192ad31566b1ee91bee329a88669b032163f5fdc8c7bb6cb9012f4ab1"};
   if(stage4[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage4[path],'Unreviewed commission integration source change');return current;}

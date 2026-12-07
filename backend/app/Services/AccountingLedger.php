@@ -222,7 +222,7 @@ class AccountingLedger
         });
     }
 
-    public function draft(int $entity, array $input, object $actor): int
+    public function draft(int $entity, array $input, object $actor, ?int $salesEvent = null): int
     {
         $this->entity($entity, $actor, 'prepare');
         $v = $this->validate($input, ['command_key' => 'required|uuid', 'period_id' => 'required|integer', 'policy_id' => 'required|integer',
@@ -243,25 +243,36 @@ class AccountingLedger
         }
         abort_unless($debit === $credit, 422, 'Journal debits and credits must balance exactly.');
         $hash = hash('sha256', json_encode(['actor' => $actor->id, 'request' => $v], JSON_THROW_ON_ERROR));
-        return DB::transaction(function () use ($entity, $v, $lines, $hash, $actor) {
+        if ($salesEvent !== null) { $hash = hash('sha256', $hash.':sales:'.$salesEvent); }
+        return DB::transaction(function () use ($entity, $v, $lines, $hash, $actor, $salesEvent) {
             $e = $this->lockEntity($entity, $actor);
+            $event = null;
+            if ($salesEvent !== null) {
+                abort_unless(app(AccountingSalesPosting::class)->enabled(), 503);
+                $event = DB::table('accounting_sales_events')->where('entity_id', $entity)->where('id', $salesEvent)->lockForUpdate()->first();
+                abort_unless($event && (int) $event->created_by === (int) $actor->id && in_array($event->kind, ['invoice', 'clearing', 'allocation'], true)
+                    && hash_equals($event->payload_sha256, AccountingSalesPosting::fingerprint($v)), 422, 'Sales journals must be derived from an immutable authorized source payload.');
+            }
             $prior = DB::table('accounting_journals')->where('entity_id', $entity)->where('command_key', $v['command_key'])->lockForUpdate()->first();
             if ($prior) { abort_unless(hash_equals($prior->request_sha256, $hash), 409, 'Command key was already used for a different journal.'); return $prior->id; }
             abort_unless(DB::table('accounting_periods')->where('entity_id', $entity)->where('id', $v['period_id'])->exists()
                 && DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['policy_id'])->exists(), 422, 'Period and policy must belong to this entity.');
             foreach ($lines as $line) {
                 $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $line['account_id'])->lockForUpdate()->first();
-                abort_unless($account && $account->posting && $account->control_ledger === null, 422, 'Manual journals require posting accounts outside subledger controls.');
+                abort_unless($account && $account->posting && ($account->control_ledger === null || ($event && $account->control_ledger === 'customer')),
+                    422, 'Manual journals cannot post to subledger controls.');
                 if ($line['cost_center_id']) {
                     $center = DB::table('accounting_cost_centers')->where('entity_id', $entity)->find($line['cost_center_id']);
                     abort_unless($center && ($center->exhibition_id === null || (int) $center->exhibition_id === (int) ($v['exhibition_id'] ?? 0)), 422, 'Cost center must match the entity and journal exhibition.');
                 }
             }
             $header = array_diff_key($v, array_flip(['lines']));
+            if ($event) { $header['source_type'] = 'sales_'.$event->kind; }
             $id = DB::table('accounting_journals')->insertGetId(['entity_id' => $entity, ...$header, 'request_sha256' => $hash,
                 'number' => 'DRAFT-'.$v['command_key'], 'created_by' => $actor->id, 'created_at' => now(), 'updated_at' => now()]);
             DB::table('accounting_journals')->where('id', $id)->update(['number' => 'JRN-'.$e->code.'-'.$id]);
             foreach ($lines as $line) { DB::table('accounting_journal_lines')->insert(['entity_id' => $entity, 'journal_id' => $id, ...$line]); }
+            if ($event) { DB::table('accounting_sales_events')->where('id', $event->id)->update(['journal_id' => $id]); }
             $this->audit($entity, $actor, 'journal.created', $id);
             return $id;
         });
@@ -276,6 +287,9 @@ class AccountingLedger
             $j = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($j, 404); $this->exhibition($j->exhibition_id, $actor);
             if ($j->status === 'posted' && $action === 'post') { return; }
+            if (str_starts_with($j->source_type, 'sales_')) {
+                abort_unless(app(AccountingSalesPosting::class)->enabled(), 503, 'The enrolled sales source is read-only while its posting dependency is disabled.');
+            }
             $expected = ['submit' => 'draft', 'approve' => 'submitted', 'post' => 'approved'][$action];
             abort_unless($j->status === $expected, 409, 'Journal state changed; reload before continuing.');
             DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->lockForUpdate()->get();
@@ -296,6 +310,7 @@ class AccountingLedger
                 abort_unless($policy->status === 'approved' && $j->accounting_date >= $policy->effective_from
                     && (!$policy->effective_to || $j->accounting_date <= $policy->effective_to), 422, 'An approved effective accounting policy is required.');
                 abort_unless((int) (app(AccountingGovernance::class)->effective('policy', $entity, $j->accounting_date)?->id ?? 0) === (int) $j->policy_id, 422, 'Choose the currently effective policy version for this accounting date.');
+                if (str_starts_with($j->source_type, 'sales_')) { app(AccountingSalesPosting::class)->beforePost($j, $actor); }
                 $changes += ['status' => 'posted', 'posted_by' => $actor->id, 'posted_at' => now()];
                 DB::table('accounting_outbox')->insert(['journal_id' => $id, 'event_key' => 'journal.posted:'.$entity.':'.$id,
                     'kind' => 'journal.posted', 'payload' => json_encode(['journal_id' => $id, 'snapshot_sha256' => $hash], JSON_THROW_ON_ERROR), 'created_at' => now()]);
@@ -309,7 +324,8 @@ class AccountingLedger
     {
         $this->permission('view', $actor);
         $result = ['enabled' => $this->ready(), 'posting_enabled' => (bool) config('accounting.posting_enabled'),
-            'currency' => 'EGP', 'timezone' => 'Africa/Cairo', 'basis' => 'Management draft; manual GL foundation only; CRM integration and statutory reports pending.'];
+            'sales_posting_enabled' => (bool) config('accounting.sales_posting_enabled'),
+            'currency' => 'EGP', 'timezone' => 'Africa/Cairo', 'basis' => 'Authorized journals and explicitly enrolled sales sources; statutory statements and historical cutover remain pending.'];
         if (!$this->ready()) { return $result + ['entities' => []]; }
         $q = DB::table('accounting_entities')->select('id', 'code', 'name', 'finance_owner_id', 'cutover_date', 'cutover_approved_at');
         if ($actor->role !== 'super_admin') { $q->whereIn('id', DB::table('accounting_entity_memberships')->where('user_id', $actor->id)->select('entity_id')); }
@@ -364,6 +380,7 @@ class AccountingLedger
             $this->lockEntity($entity, $actor);
             $j = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($j, 404); $this->exhibition($j->exhibition_id, $actor);
+            abort_if(str_starts_with($j->source_type, 'sales_'), 422, 'Issued sales sources require their own amendment/credit workflow, not manual journal rejection.');
             if ($j->status === 'rejected') {
                 abort_unless((int) $j->rejected_by === (int) $actor->id && $j->rejection_reason === $v['reason'], 409, 'Rejection history already exists.'); return;
             }
@@ -406,6 +423,7 @@ class AccountingLedger
             $this->lockEntity($entity, $actor);
             $original = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($original && $original->status === 'posted', 404);
+            abort_if(str_starts_with($original->source_type, 'sales_'), 422, 'A sales source requires a reconciled credit/refund workflow; a manual GL reversal cannot change customer balances.');
             $prior = DB::table('accounting_journals')->where('reverses_id', $id)->lockForUpdate()->first();
             abort_if($prior && $prior->command_key !== $v['command_key'], 409, 'A linked reversal already exists; its history must be retained.');
             $lines = DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->get()->map(fn ($line) => [

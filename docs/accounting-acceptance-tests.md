@@ -1,6 +1,6 @@
 # Accounting acceptance evidence
 
-Status legend: PLANNED, IMPLEMENTED, PASS (named run/commit/environment), BLOCKED (exact dependency). Baseline Stage4 tests do not prove the new master requirements. All data below synthetic. Test VAT14% is configurable and not production policy.
+Status legend: PLANNED, PARTIAL (verified component; combined case incomplete), IMPLEMENTED, PASS (named run/commit/environment), BLOCKED (exact dependency). Baseline Stage4 tests do not prove the new master requirements. All data below synthetic. Test VAT14% is configurable and not production policy.
 
 | ID | Required combined source/subledger/GL/UI assertion | Current status |
 |---|---|---|
@@ -9,7 +9,7 @@ Status legend: PLANNED, IMPLEMENTED, PASS (named run/commit/environment), BLOCKE
 | A03 | Executed11.4k refund ->500 reversal; approval/credit alone no cash effect | PLANNED: legacy semantics require versioned execution boundary |
 | A04 | Paid commission refund creates500 employee recovery, no fictitious cash/double expense | PLANNED integrated GL/payroll settlement |
 | A05 | 1m contract,300k collected; cancellation cancels700k future scope, refunds/credits/booth reconcile | PLANNED |
-| A06 | Ten replayed confirmations and parallel refunds ->one effect, bounded liability | PLANNED |
+| A06 | Ten replayed confirmations and parallel refunds ->one effect, bounded liability | PARTIAL: source replay/enrollment/issue/clearing/allocation/post races verified; executed refund race pending |
 | A07 | Mixed space/sponsor/fee/tax allocations and approved reallocation | PLANNED |
 | A08 | Later rates/owners/tax do not rewrite original entitlements or reversal snapshots | PLANNED integrated GL; existing lots reusable |
 | A09 | Gross receipts/fees/clearing/net bank reconcile; fee not net commission basis | PLANNED |
@@ -20,11 +20,11 @@ Status legend: PLANNED, IMPLEMENTED, PASS (named run/commit/environment), BLOCKE
 | A14 | Capital/loan/distribution/principal classified outside sales/operating expenses | PLANNED; agreement activation pending |
 | A15 | Shared2m allowance,600k allocated ->1.4m unallocated; visible overrun; zero journals | PLANNED |
 | A16 | Forecast import leaves TB/bank unchanged | PLANNED |
-| A17 | Advance deferred until evidenced performance; recognition once per obligation | PLANNED |
-| A18 | Close blocks backdating/edit; linked correction and idempotent retained earnings close | PLANNED |
-| A19 | AR/AP/employee controls, balanced TB/BS/cash/equity and source drilldown reconcile | PLANNED |
-| A20 | Bank/import replay deduplicated; partial/many-to-many allocations and visible unapplied cash | PLANNED |
-| A21 | API/private file/exhibition/entity/payroll denial including direct URL bypass | PLANNED |
+| A17 | Advance deferred until evidenced performance; recognition once per obligation | PARTIAL: invoice/advance remain liabilities; performance recognition pending |
+| A18 | Close blocks backdating/edit; linked correction and idempotent retained earnings close | PARTIAL: posting lock/immutability/linked correction verified; certified/year-end close pending |
+| A19 | AR/AP/employee controls, balanced TB/BS/cash/equity and source drilldown reconcile | PARTIAL: sales AR/customer controls reconcile to GL; other controls/statements pending |
+| A20 | Bank/import replay deduplicated; partial/many-to-many allocations and visible unapplied cash | PARTIAL: enrolled partial allocations/unapplied cash verified; bank import/cross-stream matching pending |
+| A21 | API/private file/exhibition/entity/payroll denial including direct URL bypass | PARTIAL: source/API/entity/exhibition/record and existing attachment denials verified; payroll-specific controls pending |
 | A22 | ETA/email/provider failure visible; financial commit retained, no second payment on timeout | PLANNED |
 | A23 | Actually download/open Arabic/English PDF/XLSX, numeric cells/formula-safe text/filter basis | PLANNED |
 | A24 | Approved dataset reconciles before/after cutover; independent authenticated restoration | PLANNED; opening approval pending |
@@ -50,3 +50,13 @@ The mandatory sales allocation, executed customer-refund/commission bridge, proc
 - Broader accounting + commission/invoice/workflow/attachment regression result is recorded in accounting-progress.md after completion. No result in this section represents all24 master acceptance scenarios or operational sales-ledger activation.
 
 Final hardening verification:20/262 PASS including explicitly ordered policy approval before an already-started old-policy post; the current locked-chain resolver blocks it without an outbox event. Final recoverability-policy test1/13 PASS after removing an inferred restriction; this setting remains explicit and independently approved. Broader sequential local financial/security regression72/671 PASS predates that resolver-only hardening. All outputs are isolated local results, not new GitHub Actions results.
+
+## First sales posting actual evidence — 8 December2026
+- Initial source suite4/39 PASS after correcting canonical JSON hashing. Initial storage-order comparison falsely detected a changed receipt; recursively canonical object hashing preserves list order and now compares content, not MySQL JSON key order.
+- Expanded source tests9/98 PASS, then security suite11/108 PASS. Independent PHP processes establish stale snapshots before competing enrollment approvals, invoice issues, clearing confirmations, allocations and duplicate posting. Exactly one authority/issue/clearing/allocation wins, and duplicate post creates one outbox and customer-entry set.
+- Broader sequential local financial/security/booth regression: **104 tests/981 assertions PASS**,674.95s (outputs/stage5-validation/erp-accounting-sales-financial-regression.log). This precedes final read-only-history/transition-gate refinements and final calendar-specific targeted tests; their exact results are in accounting-progress.md. No full new GitHub Actions result is claimed.
+- Final source/date suite: **11 tests/75 assertions PASS**,29.34s (erp-accounting-sales-gate-calendar-final.log), including disabled transitions, preserved read-only source history and future actual-clearing/issue rejection. Manual customer-control bypass still fails at both API and DB posting boundaries; failed posts leave no customer entries/outbox. Source tampering, closed periods, duplicate issues, source scopes, history rewriting and legacy refund bypass are rejected.
+- Original Clients/Deals/shared primitives/styles stay byte-identical. The old Payments page has only the explicitly enumerated Cairo import and two civil-date substitutions; the preservation test still checks every other byte. The original service keeps supplied-date truncation and changes only its date fallback. Winter/summer midnight tests verify the new helper.
+- Browser evidence distinguishes the first cycle (four stages passed before a modal-background selector timeout; resumed safely without reset) from the final fresh same-day Cairo cycle. See progress for final counts. All records are synthetic; no production capacities, bank delivery, fiscal certification or actual business balance claims.
+
+Final fresh same-day Cairo browser: **7/7 PASS** uninterrupted, plus final write-disabled read-only invoice/history check PASS. Actual receipt_date matches the8 December enrollment, source/GL hashes unchanged by review/allocation, no JS errors or mobile overflow. Earlier resumed cycle remains separately recorded; no failed stage is counted as a passed full run. Final frontend53/typecheck/build PASS. Explicit finance-role cycle1/6 PASS; reusable fixture refusal test1/3 PASS before record creation under an untrusted connection override. No full A01-A24 case is promoted to PASS by these partial source results.

@@ -1,4 +1,5 @@
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {cairoDate} from '@/lib/accountingDate';
 import {authorizeExport} from '@/crm/api';
 import {api} from '@/crm/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -211,7 +212,7 @@ const Payments = () => {
         updated_at: new Date().toISOString()
       };
 
-      newPayment=await apiSave('payments',{...newPayment,paid_date:new Date().toISOString().slice(0,10)}) as any;
+      newPayment=await apiSave('payments',{...newPayment,paid_date:cairoDate()}) as any;
       await loadData();
 
       toast({
@@ -230,7 +231,7 @@ const Payments = () => {
     }
   };
 
-  const handleUpdatePaymentStatus = async(paymentScheduleId:string,status:string)=>{try{await paymentScheduleService.updateStatus(paymentScheduleId,status.toLowerCase(),new Date().toISOString().slice(0,10));await loadData();toast({title:'Payment recorded',description:'Receipt saved and balances recalculated.'});}catch(error){toast({title:'Update failed',description:(error as Error).message,variant:'destructive'});}};
+  const handleUpdatePaymentStatus = async(paymentScheduleId:string,status:string)=>{try{await paymentScheduleService.updateStatus(paymentScheduleId,status.toLowerCase(),cairoDate());await loadData();toast({title:'Payment recorded',description:'Receipt saved and balances recalculated.'});}catch(error){toast({title:'Update failed',description:(error as Error).message,variant:'destructive'});}};
 
   const handleStatusChange = async(paymentId:string,newStatus:string)=>{try{if(newStatus!=='Completed')throw new Error('Posted receipts cannot be reversed by changing a status. An accounting adjustment is required.');await loadData();}catch(error){toast({title:'Update blocked',description:(error as Error).message,variant:'destructive'});}};
 

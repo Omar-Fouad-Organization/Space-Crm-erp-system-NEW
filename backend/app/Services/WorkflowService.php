@@ -264,6 +264,7 @@ class WorkflowService
                 ->lockForUpdate()
                 ->first();
             if ($v["decision"] === "approved") {
+                app(AccountingSalesPosting::class)->guardAdjustment($deal->id, $w->kind);
                 app(CommissionLedger::class)->guardFinancialWrite($deal->id);
                 $this->validateLinks((array) $w);
                 $amount = $this->crm->cents($w->amount ?? 0);

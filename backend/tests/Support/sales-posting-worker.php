@@ -1,0 +1,29 @@
+<?php
+
+require __DIR__.'/../../vendor/autoload.php';
+$app = require __DIR__.'/../../bootstrap/app.php';
+$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+use Illuminate\Support\Facades\DB;
+
+if (!app()->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1' || !empty(config('database.connections.mysql.url'))
+    || DB::selectOne('SELECT DATABASE() AS n')->n !== 'space_crm_test') { throw new RuntimeException('Disposable loopback database required.'); }
+config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true]);
+$input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+$actor = \App\Models\User::findOrFail($input['actor']);
+DB::beginTransaction();
+foreach (['accounting_sales_enrollments', 'accounting_sales_clearings', 'accounting_sales_allocations', 'accounting_journals'] as $table) { DB::table($table)->get(); }
+$barrier = stream_socket_client($input['barrier'], $errno, $message, 15); if (!$barrier) { throw new RuntimeException('Barrier unavailable.'); }
+stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index']."\n");
+if (fgets($barrier) !== "go\n") { throw new RuntimeException('Worker not released.'); }
+try {
+    if ($input['action'] === 'post') {
+        app(\App\Services\AccountingLedger::class)->transition($input['entity'], $input['source'], 'post', $actor); $result = 'posted';
+    } else {
+        app(\App\Services\AccountingSalesPosting::class)->approve($input['entity'], $input['action'], $input['source'], $actor); $result = 'approved';
+    }
+    DB::commit(); echo $result;
+} catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+    if (DB::transactionLevel()) { DB::rollBack(); }
+    if (!in_array($e->getStatusCode(), [404, 409, 422], true)) { throw $e; }
+    echo 'blocked';
+} finally { fclose($barrier); }

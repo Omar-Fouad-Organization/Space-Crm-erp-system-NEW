@@ -33,3 +33,14 @@ PROPOSED for finance-owner review; not an approved production posting policy. Al
 
 ## Implemented sales review boundary
 Sales reconciliation and review snapshot capture: **no debit / no credit / no posting event**. Existing invoice references are not issued invoices, recorded cheques/cards/transfers are not proof of cleared funds, and approved legacy refunds are shown separately rather than reclassified as executed refunds. The new bridge therefore refuses implicit GL conversion. This intentionally leaves the issued-document and settlement posting rows in the matrix pending implementation and reviewed source contracts.
+
+## Implemented first source stream
+| Authoritative event | Debit | Credit | Boundary |
+|---|---|---|---|
+| Independently issued accounting invoice | Customer AR gross | Customer contract liability net + approved invoice-point output tax | Immutable negotiated price/tax snapshot; one whole-contract issue; separate journal review/post. No revenue recognition. |
+| Independently confirmed actual recorded receipt | Mapped bank/cash/provider asset gross | Customer advance gross | Not automatic from legacy payment status; actual nonfuture clearing date and reviewed evidence reference; separate journal post. No second commission entitlement. |
+| Approved receipt allocation | Customer advance gross | Customer AR gross | Same enrollment/client/exhibition/currency, both parents posted; approved pending allocations reserve funds. No bank, revenue or VAT again. |
+
+The initial mapping can use the same customer liability control for deferred consideration and unallocated advances, distinguished by source kind. Neither invoice issue nor cash receipt recognizes performance revenue. Full receipt10260 and allocation5130 leave AR5130, unallocated advances5130 and bank10260; the unchanged deferred net9000 and output tax1260 reconcile. A half receipt5130 fully allocated leaves AR5130 and zero unallocated cash. All amounts here are synthetic assertions, not actual business values.
+
+Not implemented/activated by this source stream: reconciled source credit/debit notes, executed refunds/chargebacks, net provider fees, commission-cost GL bridge, performance recognition, historical enrollment/openings or FX. Legacy financial adjustments for enrolled streams fail closed until a source-aware amendment exists. Never route these through a generic manual customer-control journal.

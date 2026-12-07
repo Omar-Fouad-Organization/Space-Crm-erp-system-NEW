@@ -72,6 +72,22 @@ class AccountingController extends Controller
         return response()->json($bridge->preview($entity, $deal, $request->user()));
     }
 
+    public function salesLedger(int $entity, int $deal, Request $request, \App\Services\AccountingSalesPosting $posting)
+    {
+        return response()->json($posting->overview($entity, $deal, $request->user()));
+    }
+
+    public function prepareSales(int $entity, string $kind, Request $request, \App\Services\AccountingSalesPosting $posting)
+    {
+        return response()->json(['id' => $posting->prepare($entity, $kind, $request->all(), $request->user())], 201);
+    }
+
+    public function approveSales(int $entity, string $kind, int $source, Request $request, \App\Services\AccountingSalesPosting $posting)
+    {
+        abort_if(count($request->all()) > 0, 422);
+        return response()->json(['id' => $posting->approve($entity, $kind, $source, $request->user()), 'gl_posted' => false]);
+    }
+
     public function captureSales(int $entity, int $deal, Request $request, \App\Services\AccountingSalesBridge $bridge)
     {
         abort_if(array_diff(array_keys($request->all()), ['source_sha256']), 422);

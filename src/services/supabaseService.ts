@@ -1,3 +1,4 @@
+import {cairoDate} from '@/lib/accountingDate';
 import { all, save, remove, LegacyRecord } from './laravelClient';
 // Base interfaces
 export interface Client extends LegacyRecord {
@@ -176,4 +177,4 @@ export type CommissionSchedule = LegacyRecord;
 export type CommissionSummary = LegacyRecord;
 export default {clientService,expoService,boothService,dealService,taskService,paymentService,paymentScheduleService,commissionService,settingsService};
 
-Object.assign(paymentScheduleService,{async updateStatus(id:string,status:string,paidDate?:string){const s=(await all('payment_schedules')).find(r=>r.id===String(id));if(!s)throw new Error('Installment not found.');if(status!=='paid')throw new Error('Installment status is calculated from receipts.');if(Number(s.remaining_amount)<=0)return s;return save('payments',{name:'PAY-'+crypto.randomUUID(),payment_schedule_id:id,amount:String(s.remaining_amount),paid_date:(paidDate||new Date().toISOString()).slice(0,10),method:'bank_transfer'});}});
+Object.assign(paymentScheduleService,{async updateStatus(id:string,status:string,paidDate?:string){const s=(await all('payment_schedules')).find(r=>r.id===String(id));if(!s)throw new Error('Installment not found.');if(status!=='paid')throw new Error('Installment status is calculated from receipts.');if(Number(s.remaining_amount)<=0)return s;return save('payments',{name:'PAY-'+crypto.randomUUID(),payment_schedule_id:id,amount:String(s.remaining_amount),paid_date:(paidDate||cairoDate()).slice(0,10),method:'bank_transfer'});}});

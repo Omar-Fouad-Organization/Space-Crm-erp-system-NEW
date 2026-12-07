@@ -275,6 +275,7 @@ class CrmService
             if ($field['type']==='relation' && !empty($validated[$key])) { $this->authorize($field['resource'],$user); $this->checkRecord($field['resource'],(int)$validated[$key],$user); }
         }
         return DB::transaction(function () use ($resource, $validated, $id, $user) {
+            app(AccountingSalesPosting::class)->guardLegacy($resource, $id, $validated);
             $before = $id ? DB::table($resource)->where('id', $id)->lockForUpdate()->first() : null;
             abort_if($id && !$before, 404, 'Record not found.');
             if ($resource==='messages' && $before && $before->created_by!==$user->id && !in_array($user->role,['super_admin','management'])) abort(403,'Only the author or an administrator can edit this message.');
@@ -494,6 +495,7 @@ class CrmService
         abort_if($resource==='users' && $id===$user->id,422,'You cannot delete your own account.');
         try {
             DB::transaction(function () use ($resource,$id,$user) {
+                app(AccountingSalesPosting::class)->guardLegacy($resource, $id, [], true);
                 $before=DB::table($resource)->where('id',$id)->lockForUpdate()->first();
                 abort_unless($before,404,'Record not found.');
                 if(DB::table('reminders')->where('resource',$resource)->where('record_id',$id)->whereIn('status',['pending','failed'])->exists())$this->invalid('id','Cancel active reminders before deleting this record.');
