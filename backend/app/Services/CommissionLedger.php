@@ -19,6 +19,7 @@ class CommissionLedger
 
     public function guardFinancialWrite(int $deal): void
     {
+        if(Schema::hasTable('commission_accounts')){$account=DB::table('commission_accounts')->where('deal_id',$deal)->lockForUpdate()->first();if($account)app(AccountingHistoricalCommissions::class)->guard($account);}
         // Turning off a posting dependency must not revert an enrolled deal to the
         // legacy writer and silently omit its next receipt/refund/commission event.
         if (!config('commission_ledger.enabled') && Schema::hasTable('commission_accounts')) {
@@ -119,7 +120,7 @@ class CommissionLedger
         $data = ['account_id' => $account->id, 'deal_id' => $account->deal_id, 'version_id' => $version->id,
             'salesperson_id' => $version->salesperson_id, 'currency' => $account->currency,
             'kind' => $kind, 'event_key' => $key, 'actor_id' => $actor, 'reason' => $reason,
-            'created_at' => now(), 'effective_date' => now()->toDateString()];
+            'created_at' => now(), 'effective_date' => (app(AccountingHistoricalCommissions::class)->profile($account->id) ? now('Africa/Cairo') : now())->toDateString()];
         foreach ($values as $field => $value) {
             $data[$field] = in_array($field, self::DELTAS, true) || in_array($field, ['receipt_cash_basis', 'precutover_refunds', 'sales_cash_delta', 'sales_credit_delta'], true)
                 ? CommissionMath::money($value) : $value;

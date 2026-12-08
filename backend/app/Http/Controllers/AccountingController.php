@@ -99,6 +99,9 @@ class AccountingController extends Controller
     public function fxApprove(int $entity,int $document, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);return response()->json(['id'=>$s->approve($entity,$document,$r->user())]);}
     public function fxVoid(int $entity,int $document, Request $r, \App\Services\AccountingFx $s){return response()->json(['id'=>$s->requestVoid($entity,$document,$r->all(),$r->user())],201);}
     public function fxVoidApprove(int $entity,int $void, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);$s->approveVoid($entity,$void,$r->user());return response()->json(['approved'=>true]);}
+    public function historicalCommissions(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json($s->overview($entity,$r->user()));}
+    public function commissionBooking(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function cancelCommissionBooking(int $entity,int $booking,Request $r,\App\Services\AccountingHistoricalCommissions $s){$s->cancel($entity,$booking,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}
     public function cutoverOverview(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json($s->overview($entity,$r->user()));}
     public function openingPrepare(int $entity,Request $r,\App\Services\AccountingOpeningPosting $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function openingCancel(int $entity,int $opening,Request $r,\App\Services\AccountingOpeningPosting $s){$s->cancel($entity,$opening,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}

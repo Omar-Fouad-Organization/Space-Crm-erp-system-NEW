@@ -61,6 +61,7 @@ class AccountingCommissionBridge
 
     public function guard(object $a, ?string $kind = null): void
     {
+        app(AccountingHistoricalCommissions::class)->guard($a,$kind);
         if ($a->recognition_mode !== 'cleared_sales') { return; }
         abort_unless($a->status === 'active', 503, 'The reviewed cleared-sales commission authority is inactive.');
         abort_unless(app(AccountingSalesAdjustments::class)->adjustmentsEnabled() && app(CommissionLedger::class)->enabled(), 503, 'Cleared-sales commission dependencies are unavailable.');
@@ -119,6 +120,7 @@ class AccountingCommissionBridge
 
     public function captureEntry(object $a, int $id): void
     {
+        app(AccountingHistoricalCommissions::class)->capture($a,$id);
         if ($a->recognition_mode !== 'cleared_sales') { return; } $this->guard($a);
         $p = DB::table('accounting_sales_commission_profiles')->where('commission_account_id', $a->id)->where('status', 'approved')->lockForUpdate()->first();
         abort_unless($p, 503, 'A reviewed source commission mapping is required.');

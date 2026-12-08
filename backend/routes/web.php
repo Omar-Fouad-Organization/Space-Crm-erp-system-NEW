@@ -20,6 +20,9 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/sales-sources/{kind}/{source}/approve', [$c, 'approveSales'])->whereNumber(['entity', 'source'])->whereIn('kind', ['enrollments', 'invoices', 'clearings', 'allocations', ...\App\Services\AccountingSalesAdjustments::KINDS]);
     Route::post('{entity}/source-amendments/{kind}/{source}', [$c, 'amendSource'])->whereNumber(['entity','source'])->whereIn('kind', array_keys(\App\Services\AccountingSourceAmendments::TABLES));
     Route::post('{entity}/source-amendments/{amendment}/approve', [$c, 'approveAmendment'])->whereNumber(['entity','amendment']);
+    Route::get('{entity}/historical-commissions',[$c,'historicalCommissions'])->whereNumber('entity');
+    Route::post('{entity}/historical-commissions/bookings',[$c,'commissionBooking'])->whereNumber('entity');
+    Route::post('{entity}/historical-commissions/bookings/{booking}/cancel',[$c,'cancelCommissionBooking'])->whereNumber(['entity','booking']);
     Route::get('{entity}/cutover-reviews',[$c,'cutoverOverview'])->whereNumber('entity');
     Route::post('{entity}/cutover-reviews',[$c,'cutoverPrepare'])->whereNumber('entity');
     Route::post('{entity}/cutover-reviews/{review}/review',[$c,'cutoverReview'])->whereNumber(['entity','review']);

@@ -85,7 +85,7 @@ class CommissionOperations
                 return $this->present($prior);
             }
             $account = $this->ledger->account($dealId, true);
-            if (isset($v['paid_date'])) { abort_unless($v['paid_date'] <= now($account?->recognition_mode === 'cleared_sales' ? 'Africa/Cairo' : null)->toDateString(), 422, 'An actual settlement cannot be in the future.'); }
+            if (isset($v['paid_date'])) { abort_unless($v['paid_date'] <= now(($account?->recognition_mode === 'cleared_sales'||($account&&app(AccountingHistoricalCommissions::class)->profile($account->id))) ? 'Africa/Cairo' : null)->toDateString(), 422, 'An actual settlement cannot be in the future.'); }
             if ($account) { app(AccountingCommissionBridge::class)->guard($account, $v['kind']); }
             $payload = $v;
             $currency = DB::table('deals')->where('id', $dealId)->value('currency');
@@ -225,7 +225,7 @@ class CommissionOperations
             $value = CommissionMath::cents($amount);
             abort_unless(isset($lots[$id]) && $lots[$id][$balance] >= $value, 409, 'A referenced receipt lot changed; obtain a new review.');
             $lot = $lots[$id]['entry'];
-            $date = json_decode($action->payload, true)['paid_date'] ?? now($account->recognition_mode === 'cleared_sales' ? 'Africa/Cairo' : null)->toDateString();
+            $date = json_decode($action->payload, true)['paid_date'] ?? now(($account->recognition_mode === 'cleared_sales'||app(AccountingHistoricalCommissions::class)->profile($account->id)) ? 'Africa/Cairo' : null)->toDateString();
             abort_unless($date >= $lot->effective_date, 422, 'A settlement cannot predate its authoritative earning receipt.');
             $version = DB::table('commission_policy_versions')->find($lot->version_id);
             $this->ledger->append($account, $version, $action->kind, 'action:'.$action->id.':'.$delta.':'.$id,

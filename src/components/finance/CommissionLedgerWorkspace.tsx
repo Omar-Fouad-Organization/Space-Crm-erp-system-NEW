@@ -8,7 +8,7 @@ import {Badge} from '@/components/ui/badge';
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {toast} from '@/hooks/use-toast';
 
-type Account = {id:number;deal_id:number;deal:string;client:string;salesperson_id:number;salesperson:string;currency:string;status:string;rate:string|null;collected:string;net_collected:string;balances:Record<string,string>};
+type Account = {gl_reconciled?:boolean;gl_write_enabled?:boolean;id:number;deal_id:number;deal:string;client:string;salesperson_id:number;salesperson:string;currency:string;status:string;rate:string|null;collected:string;net_collected:string;balances:Record<string,string>};
 type Action = {id:string;kind:string;amount:string;status:string;reason:string;requested_by:number;details:Record<string,unknown>};
 type Movement = {id:number;kind:string;salesperson_id:number;employee_name:string|null;policy_rate:string;policy_basis_rule:string;payment_id:number|null;payment_reference:string|null;workflow_request_id:number|null;version_id:number;effective_date:string;earned_delta:string;approved_delta:string;cash_paid_delta:string;cash_recovered_delta:string;offset_paid_delta:string;offset_recovered_delta:string};
 type Statement = {data:Account[];page:number;last_page:number;total:number;totals_by_currency:Record<string,Record<string,string>>;page_totals_by_currency:Record<string,Record<string,string>>;activation:{new_deals:boolean;payouts:boolean;historical_baselines:boolean}};
@@ -80,7 +80,7 @@ export function CommissionLedgerWorkspace() {
     ...(can('commissions.ledger.pay') && statement.activation.payouts?['payout']:[]),
     ...(can('commissions.ledger.recover') && statement.activation.payouts?['recovery','offset']:[]),
     ...(can('commissions.ledger.adjust')?['attribution',...(statement.activation.new_deals?['activate']:[])]:[]),
-  ];
+  ].filter(k=>!history?.account.gl_reconciled||(history.account.gl_write_enabled&&['approve','payout','recovery'].includes(k)));
   return <Card>
     <CardHeader><CardTitle>Receipt-linked employee commission statement</CardTitle><p className="text-sm text-muted-foreground">Potential is a ceiling. Earned commission follows actual receipts. Approval, cash settlement, offsets and clawback remain separate. Historical records require a reviewed baseline.</p></CardHeader>
     <CardContent className="space-y-4">

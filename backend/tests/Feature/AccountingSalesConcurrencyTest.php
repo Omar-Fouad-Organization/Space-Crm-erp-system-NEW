@@ -21,6 +21,17 @@ class AccountingSalesConcurrencyTest extends TestCase
         \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
     }
 
+    public function test_historical_commission_payout_booking_and_post_retries_have_one_cash_and_gl_effect():void
+    {
+        $f=new \Tests\Support\HistoricalCommissionFixture;$f->adopt();
+        $r=app(\App\Services\CommissionOperations::class)->request(['kind'=>'payout','account_id'=>$f->commissionAccount,'salesperson_id'=>$f->maker->id,'amount'=>'100','idempotency_key'=>(string)Str::uuid(),'reason'=>'Synthetic competing independent payout reviews','method'=>'bank_transfer','reference'=>'SYNTH-CONCURRENT-COMMISSION','paid_date'=>'2026-12-08'],$f->maker);
+        $command=['action'=>'commission_review','entity'=>$f->entity,'source'=>$r['id'],'actor'=>$f->reviewer->id];$this->assertSame(['approved','approved'],$this->race([$command,$command]));
+        $this->assertSame(1,DB::table('commission_ledger_entries')->where('action_id',$r['id'])->count());$this->assertSame(1,DB::table('accounting_historical_commission_effects')->count());$effect=DB::table('accounting_historical_commission_effects')->firstOrFail();
+        $payload=['effect_id'=>$effect->id,'command_key'=>(string)Str::uuid(),'period_id'=>$f->period,'policy_id'=>$f->policy,'accounting_date'=>'2026-12-08','reason'=>'Synthetic concurrent exact source booking retries'];$command=['action'=>'commission_booking','entity'=>$f->entity,'payload'=>$payload,'actor'=>$f->maker->id];$this->assertSame(['prepared','prepared'],$this->race([$command,$command]));
+        $this->assertSame(1,DB::table('accounting_historical_commission_bookings')->count());$b=DB::table('accounting_historical_commission_bookings')->firstOrFail();$l=app(AccountingLedger::class);$l->transition($f->entity,$b->journal_id,'submit',$f->maker);$l->transition($f->entity,$b->journal_id,'approve',$f->reviewer);
+        $command=['action'=>'post','entity'=>$f->entity,'source'=>$b->journal_id,'actor'=>$f->maker->id];$this->assertSame(['posted','posted'],$this->race([$command,$command]));$this->assertSame(1,DB::table('accounting_outbox')->where('journal_id',$b->journal_id)->count());$this->assertSame(2,DB::table('accounting_historical_commission_entries')->count());$this->assertSame('posted',DB::table('accounting_historical_commission_bookings')->first()->status);
+    }
+
     private function race(array $commands): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);
