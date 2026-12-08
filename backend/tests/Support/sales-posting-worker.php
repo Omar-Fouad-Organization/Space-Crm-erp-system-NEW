@@ -10,6 +10,7 @@ if (!app()->environment('testing') || config('database.connections.mysql.host') 
 config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true, 'accounting.sales_adjustments_enabled' => true,'accounting.fx_enabled'=>true,'accounting.source_amendments_enabled'=>true,'accounting.chargebacks_enabled'=>true,'accounting.cutover_review_enabled'=>true,'accounting.historical_opening_enabled'=>true,'accounting.customer_opening_enabled'=>true,'accounting.joint_opening_enabled'=>true,'accounting.historical_commissions_enabled'=>true,'commission_ledger.enabled'=>true,'commission_ledger.payouts_enabled'=>true]);
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 config(['accounting.historical_adjustments_enabled'=>true]);
+config(['accounting.historical_amendments_enabled'=>true]);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
 foreach (['accounting_sales_enrollments', 'accounting_sales_clearings', 'accounting_sales_allocations', 'accounting_journals'] as $table) { DB::table($table)->get(); }

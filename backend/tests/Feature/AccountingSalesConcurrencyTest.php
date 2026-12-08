@@ -71,6 +71,13 @@ class AccountingSalesConcurrencyTest extends TestCase
         $this->assertSame(3,DB::table('accounting_customer_opening_adjustments')->count());foreach(['accounting_sales_enrollments','accounting_sales_credit_notes','accounting_sales_chargebacks','accounting_outbox']as$t)$this->assertSame(1,DB::table($t)->count(),$t);$j=DB::table('accounting_journals')->where('status','posted')->value('id');$command=['action'=>'post','entity'=>$f->entity,'source'=>$j,'actor'=>$f->maker->id];$this->assertSame(['posted','posted'],$this->race([$command,$command]));$this->assertSame(1,DB::table('accounting_outbox')->count());
     }
 
+    public function test_competing_pricing_amendment_openings_bind_each_original_audit_once():void
+    {
+        $f=new \Tests\Support\PricingOpeningFixture;$l=app(AccountingLedger::class);$journals=[];
+        foreach([1,2]as$i){$f->reviewInput['command_key']=(string)Str::uuid();$f->reviewInput['statement_reference']='Synthetic competing original pricing closing '.$i;$f->reviewInput['statement_sha256']=hash('sha256','Synthetic original pricing closing '.$i);$f->openingInput['command_key']=(string)Str::uuid();$root=$f->prepareOpening();$j=DB::table('accounting_opening_postings')->find($root)->journal_id;$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);$journals[]=$j;}
+        $out=$this->race(array_map(fn($j)=>['action'=>'post','entity'=>$f->entity,'source'=>$j,'actor'=>$f->maker->id],$journals));sort($out);$this->assertSame(['blocked','posted'],$out);$this->assertSame(2,DB::table('accounting_opening_amendment_audits')->count());$this->assertSame(1,DB::table('accounting_customer_opening_adjustments')->count());$this->assertSame(1,DB::table('accounting_outbox')->count());$j=DB::table('accounting_journals')->where('status','posted')->value('id');$command=['action'=>'post','entity'=>$f->entity,'source'=>$j,'actor'=>$f->maker->id];$this->assertSame(['posted','posted'],$this->race([$command,$command]));$this->assertSame(2,DB::table('accounting_opening_amendment_audits')->count());
+    }
+
     private function race(array $commands): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);

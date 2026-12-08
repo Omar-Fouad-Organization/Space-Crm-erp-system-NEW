@@ -10,6 +10,8 @@ use Tests\TestCase;
 class AccountingHistoricalCommissionsTest extends TestCase
 {
  use RefreshDatabase;
+ protected function setUp():void{parent::setUp();\Illuminate\Support\Carbon::setTestNow('2026-12-08 12:00:00');}
+ protected function tearDown():void{try{parent::tearDown();}finally{\Illuminate\Support\Carbon::setTestNow();}}
  private function book(HistoricalCommissionFixture $f):void{
     $s=app(AccountingHistoricalCommissions::class);foreach(DB::table('accounting_historical_commission_effects')->orderBy('id')->get()as$e){if(DB::table('accounting_historical_commission_bookings')->where('effect_id',$e->id)->where('status','posted')->exists())continue;
         $input=['effect_id'=>$e->id,'command_key'=>(string)Str::uuid(),'period_id'=>$f->period,'policy_id'=>$f->policy,'accounting_date'=>'2026-12-08','reason'=>'Synthetic existing lot event independently reviewed for GL'];$prior=DB::table('accounting_historical_commission_bookings')->where('effect_id',$e->id)->where('status','prepared')->first();$b=$prior?->id??$s->prepare($f->entity,$input,$f->maker);if(!$prior)$this->assertSame($b,$s->prepare($f->entity,$input,$f->maker));$j=DB::table('accounting_historical_commission_bookings')->find($b)->journal_id;$l=app(AccountingLedger::class);$status=DB::table('accounting_journals')->find($j)->status;if($status==='draft')$l->transition($f->entity,$j,'submit',$f->maker);if(in_array($status,['draft','submitted']))$l->transition($f->entity,$j,'approve',$f->reviewer);$l->transition($f->entity,$j,'post',$f->maker);$l->transition($f->entity,$j,'post',$f->maker);

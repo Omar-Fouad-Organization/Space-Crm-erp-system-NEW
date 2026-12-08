@@ -137,3 +137,15 @@ Future posted earning, payout, original/new receipt return and recovery use the 
 | Prior refunded original commission receipt | Reconcile original baseline return membership/remaining lot basis; retain gross payable/recovery closing schedule, or existing zero-lot basis | New return reverses remaining original basis once; prospective earning requires posted new clearing |
 
 No supplier/asset, foreign-currency sale, recognized-revenue, remitted-tax, historical pricing/rate/employee recovery/offset or fully settled/advance-only customer opening is implied by this path. An original cash-only return is not automatically a commercial credit or a new provider chargeback. Opening bank remains independently owner-attested; the customer reconciliation validates subledger/tax controls, not an entire bank closing statement.
+
+
+## Historical pricing and commission-rate amendment cutover — 9 December 2026
+
+| Original history | Opening treatment | Forward treatment |
+|---|---|---|
+| Material approved discount before original invoice | Original issued invoice uses final negotiated price, deferred consideration and unremitted VAT; retain both original audit IDs; no credit or replay | Original invoice/source caps use the final original amount |
+| Approved commission-rate revision | Retain original earned receipt lots, policy versions/terms entries or original baseline membership; opening employee balances unchanged | Current original remainder pool/basis earns only on posted actual clearing; original lots remain on original policies |
+| Pricing on/after issued invoice | Blocked:requires original fiscal correction/version evidence | No silent repricing, debit/credit issuance or tax backfill |
+| Unsupported/nonmaterial/incomplete/misattributed audit history | Blocked before source adoption | Never substitute sample values or synthesize approval/version history |
+
+Example synthetic price:original quote10,260 at10% discount; approved20% discount before invoice produces gross9,120/net8,000/VAT1,120. Original cleared3,420 yields AR5,700. Opening records only closing balances; subsequent actual collection5,700 brings bank9,120/AR0, deferred8,000/VAT1,120. Rate example:original earned150 stays intact;6% prospective ceiling540 yields future pool390, not a repricing of old earned cash or a naive percentage of each gross receipt.
