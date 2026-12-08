@@ -125,3 +125,15 @@ Future native receipt recording: no commission entry or employee GL. Posted clea
 An explicitly reviewed settled receipt-lot account adds provenance and mappings to the customer opening, with **no employee opening journal line and no zero-value control proof**. Each lot’s outstanding and recoverable cash must both be zero. Closing bank/expense balances already represent prior paid/recovered commission; never credit bank again for that history. Example: original earned/paid150 EGP, customer cash3,420, commission expense150 and closing bank3,270; employee payable/recovery both0.
 
 Future posted earning, payout, original/new receipt return and recovery use the same source and GL entries documented above. A later return of the fully paid original lot debits recovery and credits commission expense, not a nonexistent opening payable. New earning can credit payable despite no opening employee entries. Permission checks, original rates/versions, rounding and independent review are unchanged.
+
+
+## Historical customer cutover with prior financial adjustments — 8–9 December 2026
+
+| Historical fact | Closing treatment | Forward continuity |
+|---|---|---|
+| Original unpaid commercial credit | Reduce closing AR, unperformed net liability and unremitted VAT; original approved source ownership | Counts against original invoice credit cap; no second issuance/tax journal |
+| Original refund or full remaining receipt reversal | Reduce closing bank; consume held unallocated cash first, otherwise release exact original allocation and reopen AR | Counts against original receipt return cap; sale/VAT stay intact absent a credit |
+| Original due-date approval | Preserve native current schedule and original approval/evidence, no GL source/entry | Existing schedule remains authoritative |
+| Prior refunded original commission receipt | Reconcile original baseline return membership/remaining lot basis; retain gross payable/recovery closing schedule, or existing zero-lot basis | New return reverses remaining original basis once; prospective earning requires posted new clearing |
+
+No supplier/asset, foreign-currency sale, recognized-revenue, remitted-tax, historical pricing/rate/employee recovery/offset or fully settled/advance-only customer opening is implied by this path. An original cash-only return is not automatically a commercial credit or a new provider chargeback. Opening bank remains independently owner-attested; the customer reconciliation validates subledger/tax controls, not an entire bank closing statement.

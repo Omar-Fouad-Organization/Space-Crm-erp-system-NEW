@@ -58,9 +58,9 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         if (!$en) { if ($cacheable) { request()->attributes->set($key, null); } return null; }
         $credits = $this->postedCredits($en->id); $refunds = $this->postedRefunds($en->id);
         $schedules = DB::table('payment_schedules')->where('deal_id', $deal)->orderBy('due_date')->orderBy('id')->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get();
-        $remaining = $credits; $scheduleCredits = []; $scheduleRefunds = [];
+        $originalCredits=app(AccountingOpeningAdjustments::class)->scheduleCredits([$en->id]);$scheduleCredits=AccountingOpeningAdjustments::distributeCredits($schedules,$credits,$originalCredits[$en->id]??[]);$scheduleRefunds = [];
         // Whole-contract credit is applied oldest due first for the schedule projection.
-        foreach ($schedules as $s) { $part = min($remaining, CommissionMath::cents($s->amount)); $scheduleCredits[$s->id] = $part; $remaining -= $part; }
+
         foreach ($this->records('refunds', $en->id, true) as $r) {
             $auth = DB::table('accounting_refund_authorizations')->find($r->authorization_id);
             $clearing = DB::table('accounting_sales_clearings')->find($auth->clearing_id);
@@ -304,6 +304,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     {
         if (!Schema::hasTable('accounting_sales_credit_notes')) { return ['adjustments_enabled' => false]; }
         $result = ['adjustments_enabled' => $this->adjustmentsEnabled(), 'chargebacks_enabled'=>app(AccountingChargebacks::class)->available()];
+        $original=Schema::hasTable('accounting_customer_opening_adjustments')?DB::table('accounting_customer_opening_adjustments')->where('entity_id',$entity)->whereIn('enrollment_id',$enrollments->pluck('id'))->get():collect();
         $commissionDeals = app(PermissionPolicy::class)->allows('commissions.view', $actor)
             ? app(CommissionAccess::class)->commissions($actor)->pluck('deal_id') : collect();
         $commissionEnrollments = $enrollments->whereIn('deal_id', $commissionDeals)->pluck('id');
@@ -312,6 +313,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             $rows = $this->scoped(DB::table($table)->where('entity_id', $entity)->whereIn('enrollment_id', $enrollments->pluck('id')), $actor)->orderByDesc('id')->get();
             if (str_starts_with($kind, 'commission_')) { $rows = $rows->whereIn('enrollment_id', $commissionEnrollments)->values(); }
             foreach ($rows as $r) { if (property_exists($r, 'journal_id')) { $r->journal_status = $r->journal_id ? DB::table('accounting_journals')->where('id', $r->journal_id)->value('status') : null; } }
+            foreach($rows as$r){$native=$original->first(fn($a)=>$a->kind===($kind==='credit_notes'?'credit_note':($kind==='chargebacks'?'chargeback':''))&&(int)$a->source_id===(int)$r->id);if($native){$r->historical_opening=true;$r->original_kind=$native->native_kind;$r->original_workflow_id=$native->workflow_request_id;}}
             $result[$kind] = $rows;
         }
         $result['commission_effects'] = DB::table('accounting_commission_effects as e')->join('commission_ledger_entries as c', 'c.id', '=', 'e.commission_entry_id')

@@ -24,7 +24,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
     }
     public function guard(object $en):void
     {
-        if(app(AccountingJointOpening::class)->enrollment($en->id))app(AccountingJointOpening::class)->guard();if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
+        app(AccountingOpeningAdjustments::class)->guard($en->id);if(app(AccountingJointOpening::class)->enrollment($en->id))app(AccountingJointOpening::class)->guard();if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
     }
     public function journal(string $kind,int $source):?int
     {
@@ -43,7 +43,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         $this->permission($actor,'view');app(AccountingLedger::class)->entity($entity,$actor);
         abort_unless($this->available(),503,'Historical customer opening preparation is disabled.');
         $v=Validator::make($line['customer_opening']??[],[
-            'basis'=>'required|in:unperformed_unremitted_vat_no_commission,unperformed_unremitted_vat_reconciled_commission','commission_account_id'=>'sometimes|required|integer','zero_commission_opening'=>'sometimes|required|array','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
+            'basis'=>'required|in:unperformed_unremitted_vat_no_commission,unperformed_unremitted_vat_reconciled_commission','commission_account_id'=>'sometimes|required|integer','zero_commission_opening'=>'sometimes|required|array','prior_adjustments'=>'sometimes|required|array|min:1|max:100','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
             'tax_version_id'=>'required|integer','liability_account_id'=>'required|integer','bank_account_id'=>'required|integer','tax_account_id'=>'required|integer',
             'receipts'=>'present|array|max:100','receipts.*'=>'array:payment_id,cleared_on,clearing_reference,evidence_reference,allocated_amount',
             'receipts.*.payment_id'=>'required|integer','receipts.*.cleared_on'=>'required|date_format:Y-m-d','receipts.*.clearing_reference'=>'required|string|min:8|max:191',
@@ -62,7 +62,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
             abort_if(DB::table('commissions')->where('deal_id',$d->id)->lockForUpdate()->first()||DB::table('commission_accounts')->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Existing commission history requires its own reviewed continuity path.');
         }
         abort_if(DB::table('accounting_sales_enrollments')->where('deal_id',$d->id)->lockForUpdate()->first(),409,'A source enrollment already exists; never import this contract again.');
-        abort_if(DB::table('workflow_requests')->where('deal_id',$d->id)->whereIn('status',['pending','approved'])->lockForUpdate()->first(),422,'Historical financial adjustments require a reconciled exception schedule.');
+        if(!isset($v['prior_adjustments']))abort_if(DB::table('workflow_requests')->where('deal_id',$d->id)->whereIn('status',['pending','approved'])->lockForUpdate()->first(),422,'Historical financial adjustments require a reconciled exception schedule.');
         $maps=['receivable_account_id'=>(int)$line['account_id'],...array_intersect_key($v,array_flip(['liability_account_id','bank_account_id','tax_account_id']))];
         foreach(['receivable'=>['asset','customer','debit'],'liability'=>['liability','customer','credit'],'bank'=>['asset',null,'debit'],'tax'=>['liability',null,'credit']]as$k=>[$type,$control,$normal]){
             $a=DB::table('accounting_accounts')->where('entity_id',$entity)->where('id',$maps[$k.'_account_id'])->lockForUpdate()->first();abort_unless($a&&$a->posting&&$a->type===$type&&$a->control_ledger===$control&&$a->normal_balance===$normal,422,'Review the original customer control, EGP bank and tax mappings.');
@@ -82,14 +82,14 @@ class AccountingCustomerOpening extends AccountingSalesPosting
             abort_if(isset($refs[strtolower($r['clearing_reference'])]),422,'Duplicate historical clearing reference.');$refs[strtolower($r['clearing_reference'])]=true;
             $amount=AccountingLedger::minor((string)$p->amount);$a=AccountingLedger::minor($r['allocated_amount']);abort_unless($amount>0&&$a<=$amount,422,'Historical allocation cannot exceed its evidenced receipt.');$cash+=$amount;$allocated+=$a;$receipts[]=['receipt'=>(array)$p,'evidence'=>$r,'gross_minor'=>$amount,'allocated_minor'=>$a];
         }
-        $terms=CommissionMath::terms($d);abort_unless($cash<=$terms['gross']&&$allocated<$terms['gross']&&AccountingLedger::minor($line['debit'])===$terms['gross']-$allocated&&AccountingLedger::minor($line['credit'])===0,422,'Outstanding original invoice and explicit allocation history must reconcile to a positive AR opening; no overpayment or fully settled invoice adoption in this path.');
-        return ['deal'=>$this->contract($d),'client'=>array_intersect_key((array)$client,array_flip(['id','name','address'])),'invoice'=>(array)$invoice,'terms'=>$terms,'tax'=>(array)$tax,'maps'=>$maps,'evidence'=>$v,'receipts'=>$receipts,'cash_minor'=>$cash,'allocated_minor'=>$allocated,'ar_minor'=>$terms['gross']-$allocated,'liability_minor'=>$terms['net']+$cash-$allocated,'boundary'=>$boundary];
+        $terms=CommissionMath::terms($d);$adjustments=isset($v['prior_adjustments'])?app(AccountingOpeningAdjustments::class)->plan($v['prior_adjustments'],$d,$receipts,$terms,$boundary,$actor,$v['invoice_date']):null;$ar=$adjustments['ar_minor']??($terms['gross']-$allocated);abort_unless($cash<=$terms['gross']&&$ar>0&&AccountingLedger::minor($line['debit'])===$ar&&AccountingLedger::minor($line['credit'])===0,422,'Outstanding original invoice and explicit allocation history must reconcile to a positive AR opening; no overpayment or fully settled invoice adoption in this path.');
+        return ['deal'=>$this->contract($d),'client'=>array_intersect_key((array)$client,array_flip(['id','name','address'])),'invoice'=>(array)$invoice,'terms'=>$terms,'tax'=>(array)$tax,'maps'=>$maps,'evidence'=>$v,'receipts'=>$receipts,'cash_minor'=>$cash,'allocated_minor'=>$allocated,'ar_minor'=>$ar,'liability_minor'=>$terms['net']-($adjustments['credit_net_minor']??0)+($adjustments['advance_minor']??($cash-$allocated)),...($adjustments?['adjustments'=>$adjustments,'tax_minor'=>$terms['vat']-$adjustments['credit_vat_minor']]:[]),'boundary'=>$boundary];
     }
     public function plans(int $entity,array $lines,string $boundary,object $actor):array
     {
-        $plans=[];$seen=[];$expectedTax=[];$customerRows=[];
+        $plans=[];$seen=[];$adjustmentRefs=[];$expectedTax=[];$customerRows=[];
         foreach($lines as$i=>$line)if(isset($line['customer_opening'])){
-            $p=$this->schedule($entity,$line,$boundary,$actor);$deal=$p['deal']['id'];abort_if(isset($seen[$deal]),422,'One opening schedule per original deal.');$seen[$deal]=true;$p['ar_line']=$i+1;$plans[]=$p;$a=$p['maps']['tax_account_id'];$expectedTax[$a]=($expectedTax[$a]??0)+$p['terms']['vat'];
+            $p=$this->schedule($entity,$line,$boundary,$actor);$deal=$p['deal']['id'];abort_if(isset($seen[$deal]),422,'One opening schedule per original deal.');$seen[$deal]=true;$p['ar_line']=$i+1;$plans[]=$p;$a=$p['maps']['tax_account_id'];$expectedTax[$a]=($expectedTax[$a]??0)+($p['tax_minor']??$p['terms']['vat']);
         }
         if(!$plans)return [];
         foreach($plans as&$p){$matches=[];foreach($lines as$i=>$line)if((int)($line['deal_id']??0)===(int)$p['deal']['id']&&(int)($line['client_id']??0)===(int)$p['client']['id']&&(int)$line['account_id']===(int)$p['maps']['liability_account_id']&&AccountingLedger::minor($line['debit'])===0&&AccountingLedger::minor($line['credit'])===$p['liability_minor'])$matches[]=$i+1;
@@ -97,7 +97,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         }unset($p);
         foreach($lines as$i=>$line){$control=DB::table('accounting_accounts')->where('entity_id',$entity)->where('id',$line['account_id'])->value('control_ledger');if($control==='customer')abort_unless(in_array($i+1,$customerRows,true),422,'Every customer control line requires an authoritative opening schedule.');}
         foreach($expectedTax as$account=>$amount){$sum=0;foreach($lines as$line)if((int)$line['account_id']===(int)$account)$sum+=AccountingLedger::minor($line['credit'])-AccountingLedger::minor($line['debit']);abort_unless($sum===$amount,422,'Reconcile the full unremitted original invoice VAT to the closing tax balance. Previously remitted tax/recognized revenue need a different reviewed basis.');}
-        app(AccountingJointOpening::class)->validatePlans($entity,$plans,$lines,$boundary,$actor);return $plans;
+        foreach($plans as$p)foreach($p['adjustments']['history']??[]as$h){$ref=mb_strtolower(trim($h['evidence']['reference']),'UTF-8');abort_if(isset($adjustmentRefs[$ref])||DB::table('accounting_customer_opening_adjustments')->where('entity_id',$entity)->where('reference',$h['evidence']['reference'])->lockForUpdate()->first(),422,'Original financial references must be unique within this entity.');$adjustmentRefs[$ref]=true;}app(AccountingJointOpening::class)->validatePlans($entity,$plans,$lines,$boundary,$actor);return $plans;
     }
     public function record(object $j,object $root,array $plans,object $lines,int $reviewer):void
     {
@@ -108,9 +108,10 @@ class AccountingCustomerOpening extends AccountingSalesPosting
             $base=[...$common,'enrollment_id'=>$en,'period_id'=>$j->period_id,'policy_id'=>$j->policy_id,'accounting_date'=>$p['boundary']];
             $invoice=DB::table('accounting_sales_invoices')->insertGetId([...$base,'status'=>'issued','document_date'=>$p['evidence']['invoice_date'],'crm_invoice_id'=>$p['invoice']['id'],'number'=>$p['evidence']['invoice_number'],'due_date'=>$p['invoice']['due_date'],'tax_version_id'=>$p['tax']['id'],'net_minor'=>$p['terms']['net'],'vat_minor'=>$p['terms']['vat'],'gross_minor'=>$p['terms']['gross'],'billing_snapshot'=>json_encode(['client'=>$p['client'],'contract'=>$p['deal'],'tax_code'=>$p['tax'],'tax_point'=>'historical_invoice','fiscal_submission'=>'historical_reference_only','opening_id'=>$root->id]),'command_key'=>(string)Str::uuid(),'request_sha256'=>$this->digest($p)]);
             $this->provenance($j->entity_id,$root->id,$en,'invoice',$invoice);
-            foreach($p['receipts']as$r){$clear=DB::table('accounting_sales_clearings')->insertGetId([...$base,'status'=>'confirmed','document_date'=>$r['evidence']['cleared_on'],'payment_id'=>$r['receipt']['id'],'gross_minor'=>$r['gross_minor'],'cleared_on'=>$r['evidence']['cleared_on'],'clearing_reference'=>$r['evidence']['clearing_reference'],'evidence_reference'=>$r['evidence']['evidence_reference'],'receipt_snapshot'=>json_encode($r['receipt']),'command_key'=>(string)Str::uuid(),'request_sha256'=>$this->digest($r)]);$this->provenance($j->entity_id,$root->id,$en,'clearing',$clear);
-                if($r['allocated_minor']){$allocation=DB::table('accounting_sales_allocations')->insertGetId([...$base,'document_date'=>$p['boundary'],'invoice_id'=>$invoice,'clearing_id'=>$clear,'gross_minor'=>$r['allocated_minor'],'command_key'=>(string)Str::uuid(),'request_sha256'=>$this->digest($r)]);$this->provenance($j->entity_id,$root->id,$en,'allocation',$allocation);}
+            $clearings=[];$allocations=[];foreach($p['receipts']as$r){$clear=DB::table('accounting_sales_clearings')->insertGetId([...$base,'status'=>'confirmed','document_date'=>$r['evidence']['cleared_on'],'payment_id'=>$r['receipt']['id'],'gross_minor'=>$r['gross_minor'],'cleared_on'=>$r['evidence']['cleared_on'],'clearing_reference'=>$r['evidence']['clearing_reference'],'evidence_reference'=>$r['evidence']['evidence_reference'],'receipt_snapshot'=>json_encode($r['receipt']),'command_key'=>(string)Str::uuid(),'request_sha256'=>$this->digest($r)]);$this->provenance($j->entity_id,$root->id,$en,'clearing',$clear);$clearings[$r['receipt']['id']]=$clear;
+                if($r['allocated_minor']){$allocation=DB::table('accounting_sales_allocations')->insertGetId([...$base,'document_date'=>$p['boundary'],'invoice_id'=>$invoice,'clearing_id'=>$clear,'gross_minor'=>$r['allocated_minor'],'command_key'=>(string)Str::uuid(),'request_sha256'=>$this->digest($r)]);$this->provenance($j->entity_id,$root->id,$en,'allocation',$allocation);$allocations[$r['receipt']['id']]=$allocation;}
             }
+            app(AccountingOpeningAdjustments::class)->record($j,$root,$en,$invoice,$p,$clearings,$allocations);
             foreach([$p['ar_line'],$p['liability_line']]as$number){$line=$lines[$number-1];DB::table('accounting_customer_opening_entries')->insert(['entity_id'=>$j->entity_id,'opening_id'=>$root->id,'enrollment_id'=>$en,'journal_id'=>$j->id,'journal_line_id'=>$line->id,'account_id'=>$line->account_id,'client_id'=>$p['client']['id'],'exhibition_id'=>$p['deal']['exhibition_id'],'debit_minor'=>$line->debit_minor,'credit_minor'=>$line->credit_minor,'created_at'=>now()]);}
         }
     }

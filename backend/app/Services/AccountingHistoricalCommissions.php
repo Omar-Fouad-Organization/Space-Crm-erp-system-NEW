@@ -31,7 +31,7 @@ class AccountingHistoricalCommissions
     }
     public function guard(object $account,?string $kind=null):void
     {
-        if(!$this->profile($account->id))return;if(app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard();
+        if(!$this->profile($account->id))return;if($joint=app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
         abort_unless($this->enabled()&&$account->status==='active',503,'The reconciled historical commission authority is unavailable.');
         abort_if(in_array($kind,['offset','attribution','activate','historical_baseline','version'],true),422,'A reconciled commission policy needs a separately reviewed prospective amendment.');
     }
@@ -138,7 +138,7 @@ class AccountingHistoricalCommissions
     }
     private function scopedProfile(int $entity,int $id,object $actor):object
     {
-        $seed=DB::table('accounting_historical_commission_profiles')->where('entity_id',$entity)->where('id',$id)->first();abort_unless($seed,404);$this->account($seed->commission_account_id,$actor);if(app(AccountingJointOpening::class)->link($seed->commission_account_id))app(AccountingJointOpening::class)->guard();
+        $seed=DB::table('accounting_historical_commission_profiles')->where('entity_id',$entity)->where('id',$id)->first();abort_unless($seed,404);$this->account($seed->commission_account_id,$actor);if($joint=app(AccountingJointOpening::class)->link($seed->commission_account_id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
         $p=DB::table('accounting_historical_commission_profiles')->where('entity_id',$entity)->where('id',$id)->lockForUpdate()->firstOrFail();app(AccountingLedger::class)->exhibition($p->exhibition_id,$actor);abort_unless((int)($this->profile($p->commission_account_id)?->id??0)===(int)$p->id,422,'Post the reviewed commission opening first.');return $p;
     }
     private function lock(int $entity,object $actor,string $action):object
@@ -205,7 +205,7 @@ class AccountingHistoricalCommissions
         $accounts=DB::table('commission_accounts as a')->join('deals as d','d.id','=','a.deal_id')->whereIn('a.id',$ids)->where('a.currency','EGP')->get(['a.id','a.deal_id','a.status','a.recognition_mode','d.name as deal','d.exhibition_id']);
         $profiles=Schema::hasTable('accounting_historical_commission_profiles')?DB::table('accounting_historical_commission_profiles')->where('entity_id',$entity)->whereIn('commission_account_id',$ids)->get():collect();
         $effects=Schema::hasTable('accounting_historical_commission_effects')?DB::table('accounting_historical_commission_effects')->whereIn('profile_id',$profiles->pluck('id'))->orderBy('id')->get():collect();
-        $jointProfiles=Schema::hasTable('accounting_joint_opening_links')?DB::table('accounting_joint_opening_links')->where('entity_id',$entity)->pluck('commission_profile_id')->all():[];foreach($effects as$effect)$effect->write_enabled=$this->enabled()&&(!in_array($effect->profile_id,$jointProfiles)||app(AccountingJointOpening::class)->enabled());
+        $jointProfiles=Schema::hasTable('accounting_joint_opening_links')?DB::table('accounting_joint_opening_links')->where('entity_id',$entity)->pluck('commission_profile_id')->all():[];foreach($effects as$effect)$effect->write_enabled=$this->enabled()&&(!in_array($effect->profile_id,$jointProfiles)||app(AccountingJointOpening::class)->writable((int)$profiles->firstWhere('id',$effect->profile_id)->commission_account_id));
         $bookings=Schema::hasTable('accounting_historical_commission_bookings')?DB::table('accounting_historical_commission_bookings as b')->leftJoin('accounting_journals as j','j.id','=','b.journal_id')->where('b.entity_id',$entity)->whereIn('b.effect_id',$effects->pluck('id'))->orderByDesc('b.id')->get(['b.*','j.status as journal_status']):collect();
         $employees=DB::table('commission_policy_versions')->whereIn('account_id',$ids)->join('users','users.id','=','commission_policy_versions.salesperson_id')->distinct()->get(['users.id','users.name']);
         return ['enabled'=>$this->enabled(),'accounts'=>$accounts,'employees'=>$employees,'profiles'=>$profiles,'effects'=>$effects,'bookings'=>$bookings];

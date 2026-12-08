@@ -102,6 +102,7 @@ class AccountingController extends Controller
     public function historicalCommissions(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json($s->overview($entity,$r->user()));}
     public function commissionBooking(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function cancelCommissionBooking(int $entity,int $booking,Request $r,\App\Services\AccountingHistoricalCommissions $s){$s->cancel($entity,$booking,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}
+    public function openingAdjustments(int $entity,int $deal,Request $r,\App\Services\AccountingOpeningAdjustments $s){return response()->json($s->lookup($entity,$deal,$r->user()));}
     public function cutoverOverview(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json($s->overview($entity,$r->user()));}
     public function openingPrepare(int $entity,Request $r,\App\Services\AccountingOpeningPosting $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function openingCancel(int $entity,int $opening,Request $r,\App\Services\AccountingOpeningPosting $s){$s->cancel($entity,$opening,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}

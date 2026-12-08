@@ -8,6 +8,7 @@ return [
     'source_amendments_enabled' => env('ACCOUNTING_SOURCE_AMENDMENTS_ENABLED', false),
     'chargebacks_enabled' => env('ACCOUNTING_CHARGEBACKS_ENABLED', false),
     'fx_enabled' => env('ACCOUNTING_FX_ENABLED', false),
+    'historical_adjustments_enabled' => env('ACCOUNTING_HISTORICAL_ADJUSTMENTS_ENABLED', false),
     'joint_opening_enabled' => env('ACCOUNTING_JOINT_OPENING_ENABLED', false),
     'historical_commissions_enabled' => env('ACCOUNTING_HISTORICAL_COMMISSIONS_ENABLED', false),
     'customer_opening_enabled' => env('ACCOUNTING_CUSTOMER_OPENING_ENABLED', false),

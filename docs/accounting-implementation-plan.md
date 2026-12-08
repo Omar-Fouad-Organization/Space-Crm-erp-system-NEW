@@ -68,3 +68,10 @@ Next bounded work should address a separately evidenced historical exception bas
 Reuse the existing customer schedule, historical profile, atomic joint link, source adapter and native review UI. Add one explicit nested zero-balance evidence alternative with per-lot zero checks, existing mapping validation, independent approval and privacy filtering. Preserve all existing nonzero/standalone paths and avoid fake GL rows or replayed cash. No migration, dependency upgrade, new sidebar module, merge, deployment or operational activation.
 
 Next historical expansion remains a separately reviewed exception basis for prior adjustments or settled/advance-only customer histories, followed by recognized revenue/remitted VAT and deferred-cost cases as approved. Do not relax existing eligibility or edit demo records to force them into the supported basis. Keep current PRs Draft/unmerged and operational gates off.
+
+
+## Historical customer cutover with prior financial adjustments — 8–9 December 2026
+
+Completed local increment:explicit original correction evidence and permission-scoped lookup; locked/timed complete history planning; immutable correction/source ownership; closing net controls and preserved original installment attribution; joint original-return/credit continuity; native card/dialog evidence and original-kind badges; additive guarded schema and rollback refusal. No new module/sidebar or shared style changes. Use existing preparer/independent owner/journal approval pipeline.
+
+Release prerequisites remain approval of actual original history, verified operational paired restore/private assets/keys, target database/trigger rehearsal, compatible code on every writer, reviewed exact closing TB and independent finance-owner acceptance. Keep the new gate false until separately authorized. PRs stay Draft/unmerged; this increment is not deployed. Next distinct candidates are reviewed original pricing/version evidence and the unsupported historical bases listed in gap-analysis; do not broaden by silently netting or replaying old cash/commissions.

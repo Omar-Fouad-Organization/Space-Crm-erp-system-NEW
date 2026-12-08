@@ -82,12 +82,13 @@ class FinancialSnapshot
                         ->whereIn('r.enrollment_id',$enrollments->pluck('id'))->where('r.status','confirmed')->get(['r.enrollment_id','r.gross_minor','p.payment_schedule_id'])->groupBy('enrollment_id');
                     foreach($reversals as$id=>$rows){$sourceRefunds[$id]=($sourceRefunds[$id]??collect())->concat($rows);}
                 }
+                $historicalCredits=app(AccountingOpeningAdjustments::class)->scheduleCredits($enrollments->pluck('id')->all());
                 foreach ($enrollments as $en) {
                     $credit = (int) ($sourceCredits[$en->id] ?? collect())->sum('gross_minor');
                     $refund = (int) ($sourceRefunds[$en->id] ?? collect())->sum('gross_minor'); $remaining = $credit;
                     $scheduleCredits = []; $scheduleRefunds = [];
                     $ordered = collect($schedules)->where('deal_id', $en->deal_id)->sort(fn ($a, $b) => [$a->due_date, $a->id] <=> [$b->due_date, $b->id]);
-                    foreach ($ordered as $s) { $part = min($remaining, CommissionMath::cents($s->amount)); $scheduleCredits[$s->id] = $part; $remaining -= $part; }
+                    $scheduleCredits=AccountingOpeningAdjustments::distributeCredits($ordered,$credit,$historicalCredits[$en->id]??[]);
                     foreach ($sourceRefunds[$en->id] ?? [] as $r) { $scheduleRefunds[$r->payment_schedule_id] = ($scheduleRefunds[$r->payment_schedule_id] ?? 0) + $r->gross_minor; }
                     $source_projections[$en->deal_id] = ['credits' => $credit, 'refunds' => $refund, 'gross' => $gross[$en->deal_id] ?? 0, 'scheduleCredits' => $scheduleCredits, 'scheduleRefunds' => $scheduleRefunds];
                 }
