@@ -100,6 +100,8 @@ class AccountingController extends Controller
     public function fxVoid(int $entity,int $document, Request $r, \App\Services\AccountingFx $s){return response()->json(['id'=>$s->requestVoid($entity,$document,$r->all(),$r->user())],201);}
     public function fxVoidApprove(int $entity,int $void, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);$s->approveVoid($entity,$void,$r->user());return response()->json(['approved'=>true]);}
     public function cutoverOverview(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json($s->overview($entity,$r->user()));}
+    public function openingPrepare(int $entity,Request $r,\App\Services\AccountingOpeningPosting $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function openingCancel(int $entity,int $opening,Request $r,\App\Services\AccountingOpeningPosting $s){$s->cancel($entity,$opening,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}
     public function cutoverPrepare(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function cutoverReview(int $entity,int $review,Request $r,\App\Services\AccountingCutoverReview $s){abort_if(count($r->all())>0,422);$s->review($entity,$review,$r->user());return response()->json(['reviewed'=>true,'activated'=>false]);}
     public function captureSales(int $entity, int $deal, Request $request, \App\Services\AccountingSalesBridge $bridge)

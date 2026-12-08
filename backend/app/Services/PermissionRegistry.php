@@ -10,7 +10,7 @@ class PermissionRegistry
     public function all(): array
     {
         $registry = [];
-        foreach (['view', 'view_all', 'prepare', 'approve', 'post', 'reverse', 'period_lock', 'period_reopen', 'policy_approve', 'configure', 'organization', 'sales_prepare', 'sales_approve', 'fx_view', 'fx_prepare', 'fx_approve', 'fx_post', 'cutover_view', 'cutover_prepare', 'cutover_review'] as $action) {
+        foreach (['view', 'view_all', 'prepare', 'approve', 'post', 'reverse', 'period_lock', 'period_reopen', 'policy_approve', 'configure', 'organization', 'sales_prepare', 'sales_approve', 'fx_view', 'fx_prepare', 'fx_approve', 'fx_post', 'cutover_view', 'cutover_prepare', 'cutover_review', 'cutover_post'] as $action) {
             $registry['accounting.'.$action] = $this->entry('Finance & Accounting', ucfirst(str_replace('_', ' ', $action)),
                 in_array($action, ['configure', 'view_all'], true) ? ['super_admin'] : ['super_admin', 'management', 'finance'], $action === 'configure');
         }

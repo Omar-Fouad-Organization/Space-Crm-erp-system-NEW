@@ -23,6 +23,8 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::get('{entity}/cutover-reviews',[$c,'cutoverOverview'])->whereNumber('entity');
     Route::post('{entity}/cutover-reviews',[$c,'cutoverPrepare'])->whereNumber('entity');
     Route::post('{entity}/cutover-reviews/{review}/review',[$c,'cutoverReview'])->whereNumber(['entity','review']);
+    Route::post('{entity}/opening-postings',[$c,'openingPrepare'])->whereNumber('entity');
+    Route::post('{entity}/opening-postings/{opening}/cancel',[$c,'openingCancel'])->whereNumber(['entity','opening']);
     Route::get('{entity}/fx', [$c,'fxOverview'])->whereNumber('entity');
     Route::post('{entity}/fx/profiles',[$c,'fxProfile'])->whereNumber('entity');
     Route::post('{entity}/fx/profiles/{profile}/approve',[$c,'fxProfileApprove'])->whereNumber(['entity','profile']);

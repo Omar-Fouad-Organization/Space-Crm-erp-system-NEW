@@ -46,6 +46,18 @@ class AccountingSalesConcurrencyTest extends TestCase
             foreach ($workers as $p) { if ($p->isRunning()) { $p->stop(); } }
         }
     }
+    public function test_competing_first_openings_and_replayed_posts_have_one_cutover_and_journal_effect():void
+    {
+        $f=new SalesLedgerFixture;config(['accounting.cutover_review_enabled'=>true,'accounting.historical_opening_enabled'=>true]);DB::table('accounting_entities')->where('id',$f->entity)->update(['cutover_date'=>null,'cutover_approved_at'=>null]);
+        $c=app(\App\Services\AccountingCutoverReview::class);$s=app(\App\Services\AccountingOpeningPosting::class);$l=app(AccountingLedger::class);$journals=[];
+        foreach(['A','B']as$reference){
+            $review=$c->prepare($f->entity,['command_key'=>(string)Str::uuid(),'cutover_date'=>'2026-12-08','mode'=>'openings_only','statement_reference'=>'Synthetic closing trial balance '.$reference,'statement_sha256'=>hash('sha256','Synthetic closing '.$reference),'reason'=>'Synthetic competing first opening evidence packages','lines'=>[['source_key'=>'BANK','account_id'=>$f->accounts['1010'],'debit'=>'1000','credit'=>'0'],['source_key'=>'CAPITAL','account_id'=>$f->accounts['3100'],'debit'=>'0','credit'=>'1000']]],$f->maker);$c->review($f->entity,$review,$f->reviewer);
+            $o=$s->prepare($f->entity,['command_key'=>(string)Str::uuid(),'review_id'=>$review,'period_id'=>$f->period,'policy_id'=>$f->policy,'backup_reference'=>'Synthetic isolated backup reference','backup_sha256'=>hash('sha256','synthetic backup'),'restore_reference'=>'Synthetic isolated restore reference','restore_sha256'=>hash('sha256','synthetic restore'),'scope_acknowledgment'=>'treasury_and_noncontrol_only'],$f->maker);$j=DB::table('accounting_opening_postings')->find($o)->journal_id;$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);$journals[]=$j;
+        }
+        $base=['entity'=>$f->entity,'actor'=>$f->maker->id,'action'=>'post'];$r=$this->race([[...$base,'source'=>$journals[0]],[...$base,'source'=>$journals[1]]]);sort($r);$this->assertSame(['blocked','posted'],$r);
+        $j=DB::table('accounting_journals')->where('status','posted')->first();$r=$this->race([[...$base,'source'=>$j->id],[...$base,'source'=>$j->id]]);$this->assertSame(['posted','posted'],$r);
+        $this->assertSame(1,DB::table('accounting_journals')->where('status','posted')->count());$this->assertSame(1,DB::table('accounting_opening_postings')->where('status','posted')->count());$this->assertSame(1,DB::table('accounting_outbox')->count());$this->assertSame('2026-12-08',DB::table('accounting_entities')->find($f->entity)->cutover_date);
+    }
     public function test_competing_fx_approvals_and_duplicate_posts_have_one_position_effect():void{
         $f=new SalesLedgerFixture(['fx_treasury'=>'weighted_average_net_pnl']);config(['accounting.fx_enabled'=>true]);$l=app(AccountingLedger::class);$fx=app(\App\Services\AccountingFx::class);$accounts=[];
         foreach(['foreign'=>['1045','Synthetic USD bank','asset','debit'],'realized'=>['4750','Synthetic net realized FX','income','credit'],'unrealized'=>['4760','Synthetic net unrealized FX','income','credit']]as$k=>[$code,$name,$type,$normal])$accounts[$k]=$l->configure($f->entity,'accounts',['code'=>$code,'name'=>$name,'type'=>$type,'normal_balance'=>$normal,'posting'=>true],$f->maker);

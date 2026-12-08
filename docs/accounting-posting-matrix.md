@@ -73,3 +73,16 @@ Source approval creates drafts; the table describes posted effects. Original ent
 For a treasury settlement with EGP proceeds P, historical weighted cost H and carrying amount C: bank DrP, foreign bank CrC, net unrealized Dr(C-H), net realized Cr(P-H), reversing debit/credit for negative signed differences. Thus both total GL and remaining foreign-unit/cost/carrying balances reconcile without a balancing plug. Net FX presentation is explicit owner-approved policy, not an inferred accounting framework. Last settlement consumes all residual cost/carrying and recycles unrealized balance. Posting replays produce one FX/control/outbox effect.
 
 Provider reversals do not cancel the underlying contract. A later commercial credit uses the original invoice tax snapshot. Historical figures, bank openings and FX sales are not silently converted into this new treasury stream.
+
+## Reviewed historical opening posting (restricted current path)
+| Event | Debit / credit | Source and continuity guard |
+|---|---|---|
+| Stage/acknowledge closing review | None | Original review and source SHA retained; never itself activates books. |
+| Prepare/submit/independently approve opening journal | None | Existing Clients/Deals-style workspace; current finance owner separately approves exact journal and closing evidence. |
+| First EGP non-control opening | Exact reviewed balanced closing TB lines | No posted entity books; approved policy/open nonfuture boundary; native customer/employee/receipt adoption prohibited. |
+| First FX bank opening | FX bank Dr evidenced EGP carrying amount; named unrealized net balance equals cost minus carrying; other reviewed closing TB lines balance | Original foreign units, historical EGP cost, rate/date and profile retained in an internal opening source and FX position. It is not a currency purchase or replayed cash transfer. Multiple banks share one reviewed EGP opening journal. |
+| New FX purchase after opening | Existing evidenced purchase rules | Adds units and cost to the imported weighted basis; no repeat opening transaction. |
+| Post-opening revaluation/settlement | Existing C/H/P formula above | Uses original opening cost/carrying plus subsequent events; final settlement leaves zero units/cost/carrying and recycled unrealized balance. |
+| Cancel independently reviewed unposted opening | None | Owner reason, retained root/review/voided journal; no boundary or native record change. |
+
+The previous no-posting opening-review row still applies to review alone. Customer/employee/supplier/asset opening posting, historical transaction replay and generic reversal of a posted opening remain rejected. EGP functional ledger and EGP sales constraints are unchanged.
