@@ -19,7 +19,7 @@ class ExportController extends Controller
         $rows = $this->crm->visible($resource, $request->user())->whereIn('id', $v['ids'])->orderBy('id')->get();
         abort_unless($rows->count() === count($v['ids']), 404, 'Record not found.');
         $this->crm->primeLabels($resource, $rows->all(), $request->user());
-        $data = $rows->map(fn ($row) => $this->crm->present($resource, $row, $request->user()));
+        $data = \App\Services\FinancialSnapshot::readProjection(fn () => $rows->map(fn ($row) => $this->crm->present($resource, $row, $request->user())));
         // Audit only the selection count, never a second copy of exported private fields.
         $this->crm->audit('exports', 0, 'export', $request->user()->id, null, ['resource' => $resource, 'count' => $rows->count()]);
         return ['data' => $data];

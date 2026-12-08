@@ -47,6 +47,33 @@ class AccountingSalesConcurrencyTest extends TestCase
         }
     }
 
+    public function test_credit_refund_approvals_executions_and_duplicate_posts_serialize_current_capacity(): void
+    {
+        $f = new SalesLedgerFixture; config(['accounting.sales_adjustments_enabled' => true]);
+        $s = app(AccountingSalesPosting::class); $en = $f->enroll(); [$invoice] = $f->invoice($en); [$clearing] = $f->clearing($en);
+        $input = ['clearing_id' => $clearing, 'amount' => '4000', 'refund_account_id' => $f->accounts['2310']];
+        $a = $s->prepare($f->entity, 'refund_authorizations', $f->common($en) + $input, $f->maker);
+        $b = $s->prepare($f->entity, 'refund_authorizations', $f->common($en) + $input, $f->maker);
+        $base = ['entity' => $f->entity, 'actor' => $f->reviewer->id];
+        $r = $this->race([[...$base, 'action' => 'refund_authorizations', 'source' => $a], [...$base, 'action' => 'refund_authorizations', 'source' => $b]]);
+        sort($r); $this->assertSame(['approved', 'blocked'], $r);
+        $auth = DB::table('accounting_refund_authorizations')->where('status', 'approved')->first(); $f->post($auth->journal_id);
+        $input = ['authorization_id' => $auth->id, 'amount' => '4000', 'executed_on' => '2026-12-08', 'evidence_reference' => 'Synthetic separately verified actual execution'];
+        $a = $s->prepare($f->entity, 'refunds', $f->common($en) + $input + ['execution_reference' => 'SYNTH-RACE-EXEC-A'], $f->maker);
+        $b = $s->prepare($f->entity, 'refunds', $f->common($en) + $input + ['execution_reference' => 'SYNTH-RACE-EXEC-B'], $f->maker);
+        $r = $this->race([[...$base, 'action' => 'refunds', 'source' => $a], [...$base, 'action' => 'refunds', 'source' => $b]]);
+        sort($r); $this->assertSame(['approved', 'blocked'], $r);
+        $refund = DB::table('accounting_sales_refunds')->where('status', 'confirmed')->first();
+        $l = app(AccountingLedger::class); $l->transition($f->entity, $refund->journal_id, 'submit', $f->maker); $l->transition($f->entity, $refund->journal_id, 'approve', $f->reviewer);
+        $r = $this->race([[...$base, 'action' => 'post', 'source' => $refund->journal_id], [...$base, 'action' => 'post', 'source' => $refund->journal_id]]);
+        $this->assertSame(['posted', 'posted'], $r); $this->assertSame(1, DB::table('accounting_outbox')->where('journal_id', $refund->journal_id)->count());
+        $input = ['invoice_id' => $invoice, 'amount' => '8000'];
+        $a = $s->prepare($f->entity, 'credit_notes', $f->common($en) + $input, $f->maker);
+        $b = $s->prepare($f->entity, 'credit_notes', $f->common($en) + $input, $f->maker);
+        $r = $this->race([[...$base, 'action' => 'credit_notes', 'source' => $a], [...$base, 'action' => 'credit_notes', 'source' => $b]]);
+        sort($r); $this->assertSame(['approved', 'blocked'], $r); $this->assertSame(1, DB::table('accounting_sales_credit_notes')->where('status', 'issued')->count());
+    }
+
     public function test_competing_enrollment_allocation_and_duplicate_post_use_current_locked_sources(): void
     {
         $f = new SalesLedgerFixture; $s = app(AccountingSalesPosting::class); $l = app(AccountingLedger::class);

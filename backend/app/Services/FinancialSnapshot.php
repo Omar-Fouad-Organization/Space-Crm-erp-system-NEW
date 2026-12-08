@@ -1,10 +1,18 @@
 <?php
 namespace App\Services;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /** Request-local batch data for read-only record lists and financial reports. */
 class FinancialSnapshot
 {
+    private static int $readDepth = 0;
+    public static function reading(): bool { return self::$readDepth > 0; }
+    public static function readProjection(callable $render): mixed
+    {
+        self::$readDepth++;
+        try { return $render(); } finally { self::$readDepth--; }
+    }
     public static function prime(array $ids): void
     {
         $crm = app(CrmService::class);
@@ -58,6 +66,27 @@ class FinancialSnapshot
                     ($credits[$w->payment_schedule_id] ?? 0) + $amount;
             }
         }
+        $source_projections = array_fill_keys($ids, null);
+        if (Schema::hasTable('accounting_sales_credit_notes')) {
+            $enrollments = DB::table('accounting_sales_enrollments')->whereIn('deal_id', $ids)->where('status', 'approved')->get();
+            if ($enrollments->isNotEmpty()) {
+                $sourceCredits = DB::table('accounting_sales_credit_notes as c')->join('accounting_outbox as o', 'o.journal_id', '=', 'c.journal_id')
+                    ->whereIn('c.enrollment_id', $enrollments->pluck('id'))->where('c.status', 'issued')->get(['c.enrollment_id', 'c.gross_minor'])->groupBy('enrollment_id');
+                $sourceRefunds = DB::table('accounting_sales_refunds as r')->join('accounting_outbox as o', 'o.journal_id', '=', 'r.journal_id')
+                    ->join('accounting_refund_authorizations as a', 'a.id', '=', 'r.authorization_id')->join('accounting_sales_clearings as c', 'c.id', '=', 'a.clearing_id')
+                    ->join('payments as p', 'p.id', '=', 'c.payment_id')->whereIn('r.enrollment_id', $enrollments->pluck('id'))->where('r.status', 'confirmed')
+                    ->get(['r.enrollment_id', 'r.gross_minor', 'p.payment_schedule_id'])->groupBy('enrollment_id');
+                foreach ($enrollments as $en) {
+                    $credit = (int) ($sourceCredits[$en->id] ?? collect())->sum('gross_minor');
+                    $refund = (int) ($sourceRefunds[$en->id] ?? collect())->sum('gross_minor'); $remaining = $credit;
+                    $scheduleCredits = []; $scheduleRefunds = [];
+                    $ordered = collect($schedules)->where('deal_id', $en->deal_id)->sort(fn ($a, $b) => [$a->due_date, $a->id] <=> [$b->due_date, $b->id]);
+                    foreach ($ordered as $s) { $part = min($remaining, CommissionMath::cents($s->amount)); $scheduleCredits[$s->id] = $part; $remaining -= $part; }
+                    foreach ($sourceRefunds[$en->id] ?? [] as $r) { $scheduleRefunds[$r->payment_schedule_id] = ($scheduleRefunds[$r->payment_schedule_id] ?? 0) + $r->gross_minor; }
+                    $source_projections[$en->deal_id] = ['credits' => $credit, 'refunds' => $refund, 'gross' => $gross[$en->deal_id] ?? 0, 'scheduleCredits' => $scheduleCredits, 'scheduleRefunds' => $scheduleRefunds];
+                }
+            }
+        }
         request()->attributes->set(
             "crm.financial",
             compact(
@@ -69,6 +98,7 @@ class FinancialSnapshot
                 "approved",
                 "corrections",
                 "credits",
+                "source_projections",
             ),
         );
     }

@@ -44,3 +44,17 @@ Sales reconciliation and review snapshot capture: **no debit / no credit / no po
 The initial mapping can use the same customer liability control for deferred consideration and unallocated advances, distinguished by source kind. Neither invoice issue nor cash receipt recognizes performance revenue. Full receipt10260 and allocation5130 leave AR5130, unallocated advances5130 and bank10260; the unchanged deferred net9000 and output tax1260 reconcile. A half receipt5130 fully allocated leaves AR5130 and zero unallocated cash. All amounts here are synthetic assertions, not actual business values.
 
 Not implemented/activated by this source stream: reconciled source credit/debit notes, executed refunds/chargebacks, net provider fees, commission-cost GL bridge, performance recognition, historical enrollment/openings or FX. Legacy financial adjustments for enrolled streams fail closed until a source-aware amendment exists. Never route these through a generic manual customer-control journal.
+
+## Implemented credit/refund/commission extension — 8 December 2026
+| Authoritative event | Debit | Credit | Boundary |
+|---|---|---|---|
+| Issued original-invoice credit | Contract liability net; original output VAT | Unpaid AR, then released paid amount to customer advance | Original cumulative tax proportions; original allocation-release evidence. No cash or earned-commission reversal. |
+| Independently approved refund liability | Available original customer advance | Distinct customer refund payable | Reserves original clearing capacity; no bank cash. |
+| Confirmed actual refund execution | Refund payable | Original mapped bank/cash | Nonfuture evidence-backed execution, limited to reviewed authorization. Posted execution reverses the original commission lot. |
+| Existing cleared-receipt commission accrual mirrored to GL | Reviewed commission expense or acquisition-cost asset | Employee commission payable | Original five-percent net excluding VAT; GL mirror does not create another entitlement. |
+| Unpaid commission reversal | Employee payable | Original cost account | Linked to original receipt lot/rate. |
+| Already-paid commission reversal | Employee recovery receivable | Original cost account | Recovery is not assumed to have been collected. |
+| Existing reviewed actual commission payout | Employee commission payable | Bank/cash | No expense again. |
+| Existing reviewed actual employee recovery | Bank/cash | Employee recovery receivable | No income or second expense reversal. |
+
+Source approval creates drafts; the table describes posted effects. Original entitlement events and GL bookings have separate unique identities and reconciliation history. Pending commission effects must be reviewed/booked before any certified period close. This extension does not implement performance-revenue recognition, cost amortization/impairment, debit notes, provider chargebacks/fees, FX, historical cutovers or live ETA submission.

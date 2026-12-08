@@ -19,7 +19,7 @@ class AccountingSalesPosting
         return config('accounting.sales_posting_enabled') && app(AccountingLedger::class)->ready() && Schema::hasTable('accounting_sales_events');
     }
 
-    private function lock(int $entity, object $actor, string $action): object
+    protected function lock(int $entity, object $actor, string $action): object
     {
         app(AccountingLedger::class)->entity($entity, $actor, $action);
         abort_unless($this->enabled(), 503, 'Sales posting is disabled pending reviewed source enrollment and cutover.');
@@ -30,13 +30,13 @@ class AccountingSalesPosting
         return $e;
     }
 
-    private function audit(int $entity, object $actor, string $action, int $id, array $payload = []): void
+    protected function audit(int $entity, object $actor, string $action, int $id, array $payload = []): void
     {
         DB::table('accounting_audit_events')->insert(['entity_id' => $entity, 'actor_id' => $actor->id, 'action' => $action,
             'record_id' => $id, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'created_at' => now()]);
     }
 
-    private function scoped($q, object $actor)
+    protected function scoped($q, object $actor)
     {
         if ($actor->role !== 'super_admin' && ($actor->record_scope ?? 'own') !== 'all' && !app(PermissionPolicy::class)->allows('accounting.view_all', $actor)) {
             $q->whereIn('created_by', app(PermissionPolicy::class)->owners($actor));
@@ -44,7 +44,7 @@ class AccountingSalesPosting
         return $q;
     }
 
-    private function deal(int $id, object $actor): object
+    protected function deal(int $id, object $actor): object
     {
         foreach (['deals.view', 'invoices.view', 'payments.view', 'financial.fields.view'] as $permission) { app(PermissionPolicy::class)->authorize($permission, $actor); }
         $d = app(RecordAccess::class)->query('deals', $actor)->where('id', $id)->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->first();
@@ -55,7 +55,7 @@ class AccountingSalesPosting
         return $d;
     }
 
-    private function contract(object $deal): array
+    protected function contract(object $deal): array
     {
         $keys = ['id', 'client_id', 'exhibition_id', 'type', 'booth_id', 'sponsorship_package_id', 'currency', 'status',
             'amount', 'base_price', 'discount_percentage', 'tax_percentage'];
@@ -72,15 +72,15 @@ class AccountingSalesPosting
         return hash('sha256', json_encode($canonical($data), JSON_THROW_ON_ERROR));
     }
 
-    private function digest(array $data): string { return self::fingerprint($data); }
+    protected function digest(array $data): string { return self::fingerprint($data); }
 
-    private function row(string $kind, int $entity, int $id, object $actor): object
+    protected function row(string $kind, int $entity, int $id, object $actor): object
     {
         $r = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity), $actor)->where('id', $id)->lockForUpdate()->first();
         abort_unless($r, 404); return $r;
     }
 
-    private function enrollment(int $entity, int $id, object $actor): object
+    protected function enrollment(int $entity, int $id, object $actor): object
     {
         $deal = DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('id', $id)->value('deal_id');
         abort_unless($deal, 404); $d = $this->deal($deal, $actor);
@@ -90,7 +90,7 @@ class AccountingSalesPosting
         return $r;
     }
 
-    private function dates(int $entity, array|object $v): void
+    protected function dates(int $entity, array|object $v): void
     {
         $v = (object) $v;
         $period = DB::table('accounting_periods')->where('entity_id', $entity)->where('id', $v->period_id)->lockForUpdate()->first();
@@ -103,7 +103,7 @@ class AccountingSalesPosting
         abort_unless($deal->status === 'closed_won' && $deal->currency === 'EGP', 422, 'This initial source stream supports closed-won EGP contracts only.');
         $schedules = DB::table('payment_schedules')->where('deal_id', $deal->id)->select('id');
         abort_if(DB::table('payments')->whereIn('payment_schedule_id', $schedules)->exists()
-            || DB::table('workflow_requests')->where('deal_id', $deal->id)->whereIn('kind', ['refund', 'receipt_reversal', 'credit_note', 'discount', 'payment_terms'])->whereIn('status', ['pending', 'approved'])->exists(),
+            || DB::table('workflow_requests')->where('deal_id', $deal->id)->whereIn('kind', ['refund', 'receipt_reversal', 'credit_note', 'discount', 'payment_terms', 'commission_rate'])->whereIn('status', ['pending', 'approved'])->exists(),
             422, 'Existing receipts or financial adjustments require the separate reviewed historical cutover importer; they are never automatically enrolled.');
     }
 
@@ -121,6 +121,7 @@ class AccountingSalesPosting
 
     public function prepare(int $entity, string $kind, array $input, object $actor): int
     {
+        if (in_array($kind, AccountingSalesAdjustments::KINDS, true)) { return app(AccountingSalesAdjustments::class)->prepareAdjustment($entity, $kind, $input, $actor); }
         abort_unless(isset(self::TABLES[$kind]), 422);
         app(AccountingLedger::class)->entity($entity, $actor, 'prepare');
         app(PermissionPolicy::class)->authorize($kind === 'enrollments' ? 'accounting.configure' : 'accounting.sales_prepare', $actor);
@@ -182,7 +183,7 @@ class AccountingSalesPosting
         });
     }
 
-    private function postedSource(string $kind, int $id): bool
+    protected function postedSource(string $kind, int $id): bool
     {
         return DB::table('accounting_sales_events as e')->join('accounting_journals as j', 'j.id', '=', 'e.journal_id')
             ->where('e.kind', $kind)->where('e.source_id', $id)->where('j.status', 'posted')->exists();
@@ -194,7 +195,7 @@ class AccountingSalesPosting
         abort_unless($invoice && $this->postedSource('invoice', $invoice->id) && $c->accounting_date >= $invoice->accounting_date, 422, 'This first stream clears funds only after its issued invoice is posted.');
         $confirmed = DB::table('accounting_sales_clearings')->where('enrollment_id', $en->id)->where('status', 'confirmed')->lockForUpdate()->get();
         abort_if($confirmed->contains('payment_id', $c->payment_id), 409, 'This recorded payment is already cleared.');
-        abort_unless($c->gross_minor > 0 && $confirmed->sum('gross_minor') + $c->gross_minor <= $invoice->gross_minor, 422, 'Cleared funds exceed the issued contract; overpayments require a separately reviewed stream.');
+        abort_unless($c->gross_minor > 0 && $confirmed->sum('gross_minor') - app(AccountingSalesAdjustments::class)->postedRefunds($en->id) + $c->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCredits($en->id), 422, 'Cleared funds exceed the issued contract; overpayments require a separately reviewed stream.');
     }
 
     private function allocationLimits(int $entity, object $en, object $a, object $actor): void
@@ -204,12 +205,13 @@ class AccountingSalesPosting
             && $invoice->status === 'issued' && $receipt->status === 'confirmed' && $this->postedSource('invoice', $invoice->id)
             && $this->postedSource('clearing', $receipt->id) && $a->accounting_date >= max($invoice->accounting_date, $receipt->accounting_date), 422, 'Allocate posted sources for the same enrollment, client, exhibition and currency.');
         $reserved = DB::table('accounting_sales_allocations')->where('enrollment_id', $en->id)->where('status', 'approved')->lockForUpdate()->get();
-        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor
-            && $reserved->where('clearing_id', $receipt->id)->sum('gross_minor') + $a->gross_minor <= $receipt->gross_minor, 422, 'Allocation exceeds the unallocated receipt or outstanding invoice. Approved pending postings also reserve their allocation.');
+        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCreditAr($en->id)
+            && $reserved->where('clearing_id', $receipt->id)->sum('gross_minor') + $a->gross_minor <= $receipt->gross_minor + app(AccountingSalesAdjustments::class)->releasedAdvance($receipt->id) - app(AccountingSalesAdjustments::class)->reservedRefunds($receipt->id), 422, 'Allocation exceeds the unallocated receipt or outstanding invoice. Approved pending postings also reserve their allocation.');
     }
 
     public function approve(int $entity, string $kind, int $id, object $actor): int
     {
+        if (in_array($kind, AccountingSalesAdjustments::KINDS, true)) { return app(AccountingSalesAdjustments::class)->approveAdjustment($entity, $kind, $id, $actor); }
         abort_unless(isset(self::TABLES[$kind]), 422);
         return DB::transaction(function () use ($entity, $kind, $id, $actor) {
             $e = $this->lock($entity, $actor, $kind === 'enrollments' ? 'policy_approve' : 'sales_approve');
@@ -272,6 +274,7 @@ class AccountingSalesPosting
         abort_unless($this->enabled(), 503, 'Enrolled sales posting dependency is disabled; source journals cannot fall back to manual posting.');
         $event = DB::table('accounting_sales_events')->where('entity_id', $journal->entity_id)->where('journal_id', $journal->id)->lockForUpdate()->first();
         abort_unless($event && $journal->source_type === 'sales_'.$event->kind, 422, 'A bound immutable sales event is required.');
+        if (in_array($event->kind, AccountingSalesAdjustments::EVENTS, true)) { app(AccountingSalesAdjustments::class)->beforeAdjustmentPost($journal, $event, $actor); return; }
         $en = $this->enrollment($journal->entity_id, $event->enrollment_id, $actor);
         $kind = $event->kind.'s'; $r = DB::table(self::TABLES[$kind])->where('id', $event->source_id)->where('entity_id', $journal->entity_id)->lockForUpdate()->first();
         abort_unless($r && $r->status === self::FINAL[$kind], 422, 'The authoritative source is not approved.');
@@ -317,11 +320,17 @@ class AccountingSalesPosting
                         $reserved += (int) $a->gross_minor;
                         if ($events->contains(fn ($e) => $e->kind === 'allocation' && (int) $e->source_id === (int) $a->id && $e->journal_status === 'posted')) { $posted += (int) $a->gross_minor; }
                     }
-                    $r->remaining_minor = (int) $r->gross_minor - $posted;
-                    $r->available_minor = (int) $r->gross_minor - $reserved;
+                    $adjustments = app(AccountingSalesAdjustments::class);
+                    $creditAr = $kind === 'invoices' ? $adjustments->postedCreditAr($r->enrollment_id) : 0;
+                    $release = $kind === 'clearings' ? $adjustments->releasedAdvance($r->id) : 0;
+                    $refund = $kind === 'clearings' ? $adjustments->executedForClearing($r->id) : 0;
+                    $reservedRefund = $kind === 'clearings' ? $adjustments->reservedRefunds($r->id) : 0;
+                    $r->remaining_minor = (int) $r->gross_minor - $posted - $creditAr + $release - $refund;
+                    $r->available_minor = (int) $r->gross_minor - $reserved - ($kind === 'invoices' ? $adjustments->reservedCreditAr($r->enrollment_id) : 0) + $release - $reservedRefund;
                 }
             }
         }
+        $result += app(AccountingSalesAdjustments::class)->adjustmentOverview($entity, $en, $actor);
         return $result + ['basis' => 'Issued accounting invoices are not ETA-submitted fiscal documents. Clearing is an independently reviewed manual attestation, not an automated bank confirmation.'];
     }
 
@@ -344,6 +353,15 @@ class AccountingSalesPosting
             abort_unless($this->enabled(), 503, 'This enrolled financial source is frozen while its sales-posting dependency is unavailable.');
             abort_if($delete, 422, 'Enrolled financial sources are retained; use a reviewed source amendment.');
             if ($resource === 'deals') {
+                $profile = Schema::hasTable('accounting_sales_commission_profiles') ? DB::table('accounting_sales_commission_profiles')->where('enrollment_id', $en->id)->where('status', 'approved')->first() : null;
+                if ($profile) {
+                    foreach (['commission_percentage', 'salesperson_id'] as $field) {
+                        if (array_key_exists($field, $input)) {
+                            $same = $field === 'commission_percentage' ? is_numeric($input[$field]) && \Brick\Math\BigDecimal::of((string) $input[$field])->isEqualTo((string) $d->$field) : (string) $input[$field] === (string) $d->$field;
+                            abort_unless($same, 422, 'Source commission attribution and rate require a reviewed prospective amendment.');
+                        }
+                    }
+                }
                 foreach (array_keys($this->contract($d)) as $field) {
                     if ($field === 'id' || !array_key_exists($field, $input)) { continue; }
                     $a = $input[$field]; $b = $d->$field;
@@ -359,6 +377,10 @@ class AccountingSalesPosting
 
     public function guardAdjustment(int $deal, string $kind): void
     {
+        if ($kind === 'commission_recovery' && Schema::hasTable('accounting_sales_commission_profiles')) {
+            $en = DB::table('accounting_sales_enrollments')->where('deal_id', $deal)->where('status', 'approved')->lockForUpdate()->first();
+            abort_if($en && DB::table('accounting_sales_commission_profiles')->where('enrollment_id', $en->id)->where('status', 'approved')->lockForUpdate()->first(), 422, 'Use the existing independently reviewed receipt-lot commission recovery; legacy recovery cannot bypass the source GL mirror.');
+        }
         if (!in_array($kind, ['refund', 'receipt_reversal', 'credit_note', 'discount', 'payment_terms'], true) || !Schema::hasTable('accounting_sales_enrollments')) { return; }
         abort_if(DB::table('accounting_sales_enrollments')->where('deal_id', $deal)->where('status', 'approved')->lockForUpdate()->first(),
             422, 'This enrolled source requires the reconciled credit/refund/amendment workflow; legacy approval cannot rewrite its accounting state.');

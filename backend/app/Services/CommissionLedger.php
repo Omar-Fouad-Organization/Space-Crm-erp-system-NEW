@@ -57,6 +57,8 @@ class CommissionLedger
 
     public function cash(int $deal): array
     {
+        $a = $this->account($deal);
+        if ($a && $a->recognition_mode === 'cleared_sales') { return app(AccountingCommissionBridge::class)->cash($a->id); }
         $ids = DB::table('payment_schedules')->where('deal_id', $deal)->pluck('id');
         $sum = fn ($q) => $q->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get(['amount'])
             ->reduce(fn ($sum, $row) => $sum + CommissionMath::cents((string) $row->amount), 0);
@@ -119,14 +121,17 @@ class CommissionLedger
             'kind' => $kind, 'event_key' => $key, 'actor_id' => $actor, 'reason' => $reason,
             'created_at' => now(), 'effective_date' => now()->toDateString()];
         foreach ($values as $field => $value) {
-            $data[$field] = in_array($field, self::DELTAS, true) || in_array($field, ['receipt_cash_basis', 'precutover_refunds'], true)
+            $data[$field] = in_array($field, self::DELTAS, true) || in_array($field, ['receipt_cash_basis', 'precutover_refunds', 'sales_cash_delta', 'sales_credit_delta'], true)
                 ? CommissionMath::money($value) : $value;
         }
-        return DB::table('commission_ledger_entries')->insertGetId($data);
+        $id = DB::table('commission_ledger_entries')->insertGetId($data);
+        app(AccountingCommissionBridge::class)->captureEntry($account, $id);
+        return $id;
     }
 
     public function createVersion(object $account, object $deal, int $actor, string $reason, ?int $workflow = null, ?int $employee = null, ?array $historical = null): object
     {
+        app(AccountingCommissionBridge::class)->guard($account, 'version');
         $cash = $this->cash($deal->id);
         $balance = $this->balances($account->id);
         $terms = $historical ?? CommissionMath::terms($deal);
@@ -199,7 +204,7 @@ class CommissionLedger
         $dealId = DB::table('payment_schedules')->where('id', $payment->payment_schedule_id)->value('deal_id');
         DB::table('deals')->where('id', $dealId)->lockForUpdate()->firstOrFail();
         $account = $this->account((int) $dealId, true);
-        if (!$account || $account->status !== 'active' || $payment->id <= $account->cutover_payment_id
+        if (!$account || $account->recognition_mode === 'cleared_sales' || $account->status !== 'active' || $payment->id <= $account->cutover_payment_id
             || DB::table('commission_ledger_entries')->where('event_key', 'receipt:'.$payment->id)->lockForUpdate()->first()) {
             return;
         }

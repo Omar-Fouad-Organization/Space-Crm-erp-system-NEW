@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 if (!app()->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1' || !empty(config('database.connections.mysql.url'))
     || DB::selectOne('SELECT DATABASE() AS n')->n !== 'space_crm_test') { throw new RuntimeException('Disposable loopback database required.'); }
-config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true]);
+config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true, 'accounting.sales_adjustments_enabled' => true]);
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();

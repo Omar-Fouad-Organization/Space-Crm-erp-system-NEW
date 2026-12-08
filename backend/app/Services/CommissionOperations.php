@@ -45,7 +45,7 @@ class CommissionOperations
             'target_account_id' => 'nullable|integer|min:1', 'new_salesperson_id' => 'nullable|integer|exists:users,id',
             'idempotency_key' => 'required|uuid', 'reason' => 'required|string|min:8|max:5000',
             'method' => ['nullable', Rule::in(['bank_transfer', 'cash', 'card', 'cheque'])],
-            'reference' => 'nullable|string|min:3|max:255', 'paid_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
+            'reference' => 'nullable|string|min:3|max:255', 'paid_date' => 'nullable|date_format:Y-m-d',
             'snapshot_sha256' => 'nullable|regex:/^[a-f0-9]{64}$/D', 'baseline_lots' => 'nullable|array|max:1000',
             'baseline_lots.*' => 'array:payment_id,earned,approved,paid,recovered',
             'baseline_lots.*.payment_id' => 'required|integer|distinct|exists:payments,id',
@@ -85,6 +85,8 @@ class CommissionOperations
                 return $this->present($prior);
             }
             $account = $this->ledger->account($dealId, true);
+            if (isset($v['paid_date'])) { abort_unless($v['paid_date'] <= now($account?->recognition_mode === 'cleared_sales' ? 'Africa/Cairo' : null)->toDateString(), 422, 'An actual settlement cannot be in the future.'); }
+            if ($account) { app(AccountingCommissionBridge::class)->guard($account, $v['kind']); }
             $payload = $v;
             $currency = DB::table('deals')->where('id', $dealId)->value('currency');
             if ($v['kind'] !== 'historical_baseline') {
@@ -98,6 +100,7 @@ class CommissionOperations
                     if ($v['kind'] === 'offset') {
                         abort_unless(!empty($v['target_account_id']) && $v['target_account_id'] !== $account->id, 422, 'Choose a distinct future commission account.');
                         $target = DB::table('commission_accounts')->where('id', $v['target_account_id'])->lockForUpdate()->firstOrFail();
+                        app(AccountingCommissionBridge::class)->guard($target, 'offset');
                         abort_unless($target->status === 'active' && $target->currency === $currency, 422, 'An offset must stay within one currency.');
                         $payload['target_version'] = $target->current_version;
                         $payload['target_allocations'] = $this->allocate($target->id, $v['salesperson_id'], 'payable', $amount);
@@ -203,11 +206,13 @@ class CommissionOperations
     {
         abort_unless($account->status === 'active', 422, 'Commission account is inactive.');
         $field = $action->kind === 'approve' ? 'awaiting' : ($action->kind === 'payout' ? 'payable' : 'clawback');
+        app(AccountingCommissionBridge::class)->guard($account, $action->kind);
         $this->postAllocations($action, $payload['allocations'], $account, $user, $field, match ($action->kind) {
             'approve' => 'approved_delta', 'payout' => 'cash_paid_delta', 'recovery' => 'cash_recovered_delta', 'offset' => 'offset_recovered_delta',
         });
         if ($action->kind === 'offset') {
             $target = DB::table('commission_accounts')->where('id', $action->target_account_id)->lockForUpdate()->firstOrFail();
+            app(AccountingCommissionBridge::class)->guard($target, 'offset');
             abort_unless($target->status === 'active' && $target->currency === $account->currency && $target->current_version === $payload['target_version'], 409, 'Future offset authority changed.');
             $this->postAllocations($action, $payload['target_allocations'], $target, $user, 'payable', 'offset_paid_delta');
         }
@@ -220,7 +225,7 @@ class CommissionOperations
             $value = CommissionMath::cents($amount);
             abort_unless(isset($lots[$id]) && $lots[$id][$balance] >= $value, 409, 'A referenced receipt lot changed; obtain a new review.');
             $lot = $lots[$id]['entry'];
-            $date = json_decode($action->payload, true)['paid_date'] ?? now()->toDateString();
+            $date = json_decode($action->payload, true)['paid_date'] ?? now($account->recognition_mode === 'cleared_sales' ? 'Africa/Cairo' : null)->toDateString();
             abort_unless($date >= $lot->effective_date, 422, 'A settlement cannot predate its authoritative earning receipt.');
             $version = DB::table('commission_policy_versions')->find($lot->version_id);
             $this->ledger->append($account, $version, $action->kind, 'action:'.$action->id.':'.$delta.':'.$id,

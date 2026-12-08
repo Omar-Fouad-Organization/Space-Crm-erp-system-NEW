@@ -51,7 +51,7 @@ class CrmController extends Controller
             $policy=app(\App\Services\PermissionPolicy::class);
             if (!$policy->enabled() || $policy->allows('clients.view',$r->user())) $q->orWhereIn('client_id',($policy->enabled() ? $this->crm->visible('clients',$r->user()) : DB::table('clients'))->where('name','like',$term)->select('id'));
         }});if(!empty($v['status'])&&isset($config['fields']['status']))$q->where('status',$v['status']);
-        $page=$q->orderByDesc('id')->paginate($v['per_page']??100);$this->crm->primeLabels($resource,$page->items(),$r->user());$page->setCollection($page->getCollection()->map(fn($row)=>$this->crm->present($resource,$row,$r->user())));return $page;
+        $page=$q->orderByDesc('id')->paginate($v['per_page']??100);$this->crm->primeLabels($resource,$page->items(),$r->user());$page->setCollection(\App\Services\FinancialSnapshot::readProjection(fn () => $page->getCollection()->map(fn($row)=>$this->crm->present($resource,$row,$r->user()))));return $page;
         });
     }
     public function show(Request $r,string $resource,int $id)

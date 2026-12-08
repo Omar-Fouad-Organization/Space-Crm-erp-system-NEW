@@ -250,7 +250,7 @@ class AccountingLedger
             if ($salesEvent !== null) {
                 abort_unless(app(AccountingSalesPosting::class)->enabled(), 503);
                 $event = DB::table('accounting_sales_events')->where('entity_id', $entity)->where('id', $salesEvent)->lockForUpdate()->first();
-                abort_unless($event && (int) $event->created_by === (int) $actor->id && in_array($event->kind, ['invoice', 'clearing', 'allocation'], true)
+                abort_unless($event && (int) $event->created_by === (int) $actor->id && in_array($event->kind, ['invoice', 'clearing', 'allocation', ...AccountingSalesAdjustments::EVENTS], true)
                     && hash_equals($event->payload_sha256, AccountingSalesPosting::fingerprint($v)), 422, 'Sales journals must be derived from an immutable authorized source payload.');
             }
             $prior = DB::table('accounting_journals')->where('entity_id', $entity)->where('command_key', $v['command_key'])->lockForUpdate()->first();
@@ -259,7 +259,7 @@ class AccountingLedger
                 && DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['policy_id'])->exists(), 422, 'Period and policy must belong to this entity.');
             foreach ($lines as $line) {
                 $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $line['account_id'])->lockForUpdate()->first();
-                abort_unless($account && $account->posting && ($account->control_ledger === null || ($event && $account->control_ledger === 'customer')),
+                abort_unless($account && $account->posting && ($account->control_ledger === null || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
                     422, 'Manual journals cannot post to subledger controls.');
                 if ($line['cost_center_id']) {
                     $center = DB::table('accounting_cost_centers')->where('entity_id', $entity)->find($line['cost_center_id']);
@@ -290,6 +290,7 @@ class AccountingLedger
             if (str_starts_with($j->source_type, 'sales_')) {
                 abort_unless(app(AccountingSalesPosting::class)->enabled(), 503, 'The enrolled sales source is read-only while its posting dependency is disabled.');
             }
+            if (in_array(substr($j->source_type, 6), AccountingSalesAdjustments::EVENTS, true)) { abort_unless(app(AccountingSalesAdjustments::class)->adjustmentsEnabled(), 503); }
             $expected = ['submit' => 'draft', 'approve' => 'submitted', 'post' => 'approved'][$action];
             abort_unless($j->status === $expected, 409, 'Journal state changed; reload before continuing.');
             DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->lockForUpdate()->get();
@@ -316,6 +317,7 @@ class AccountingLedger
                     'kind' => 'journal.posted', 'payload' => json_encode(['journal_id' => $id, 'snapshot_sha256' => $hash], JSON_THROW_ON_ERROR), 'created_at' => now()]);
             }
             DB::table('accounting_journals')->where('id', $id)->update($changes);
+            if ($action === 'post' && str_starts_with($j->source_type, 'sales_')) { app(AccountingSalesAdjustments::class)->afterSourcePost($j, $actor); }
             $this->audit($entity, $actor, 'journal.'.$action, $id, ['snapshot_sha256' => $hash]);
         });
     }

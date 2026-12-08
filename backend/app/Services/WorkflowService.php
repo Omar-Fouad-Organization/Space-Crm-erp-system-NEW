@@ -35,6 +35,8 @@ class WorkflowService
     }
     public function approved(string $kind, int $deal): int
     {
+        $source = app(AccountingSalesAdjustments::class)->projection($deal);
+        if ($source && in_array($kind, ['refund', 'receipt_reversal', 'credit_note'], true)) { return $kind === 'credit_note' ? $source['credits'] : ($kind === 'refund' ? $source['refunds'] : 0); }
         if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) {
             return DB::table('workflow_requests')->where('deal_id', $deal)->where('kind', $kind)->where('status', 'approved')->lockForUpdate()->get()
                 ->reduce(fn ($sum, $row) => $sum + $this->crm->cents($row->amount ?? '0'), 0);
@@ -57,6 +59,10 @@ class WorkflowService
     }
     public function scheduleCredit(int $id): int
     {
+        $batch = FinancialSnapshot::get();
+        $deal = FinancialSnapshot::reading() && isset($batch['schedules'][$id]) ? $batch['schedules'][$id]->deal_id : DB::table('payment_schedules')->where('id', $id)->value('deal_id');
+        $source = $deal ? app(AccountingSalesAdjustments::class)->projection($deal) : null;
+        if ($source) { return $source['scheduleCredits'][$id] ?? 0; }
         if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->scheduleCash($id)['credits'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["schedules"][$id])) {
@@ -72,6 +78,8 @@ class WorkflowService
     }
     public function received(int $deal): int
     {
+        $source = app(AccountingSalesAdjustments::class)->projection($deal);
+        if ($source) { return $source['gross'] - $source['refunds']; }
         if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->cash($deal)['net'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["deals"][$deal])) {
@@ -93,6 +101,14 @@ class WorkflowService
     }
     public function scheduleReceived(int $schedule): int
     {
+        $batch = FinancialSnapshot::get();
+        $deal = FinancialSnapshot::reading() && isset($batch['schedules'][$schedule]) ? $batch['schedules'][$schedule]->deal_id : DB::table('payment_schedules')->where('id', $schedule)->value('deal_id');
+        $source = $deal ? app(AccountingSalesAdjustments::class)->projection($deal) : null;
+        if ($source) {
+            $gross = FinancialSnapshot::reading() && isset($batch['schedules'][$schedule]) ? ($batch['bySchedule'][$schedule] ?? 0)
+                : DB::table('payments')->where('payment_schedule_id', $schedule)->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->sum(fn ($r) => CommissionMath::cents($r->amount));
+            return $gross - ($source['scheduleRefunds'][$schedule] ?? 0);
+        }
         if (DB::transactionLevel() > 0 && app(CommissionLedger::class)->enabled()) return app(CommissionLedger::class)->scheduleCash($schedule)['net'];
         $cache = FinancialSnapshot::get();
         if (isset($cache["schedules"][$schedule])) {
