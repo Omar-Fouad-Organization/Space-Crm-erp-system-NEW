@@ -58,3 +58,18 @@ Not implemented/activated by this source stream: reconciled source credit/debit 
 | Existing reviewed actual employee recovery | Bank/cash | Employee recovery receivable | No income or second expense reversal. |
 
 Source approval creates drafts; the table describes posted effects. Original entitlement events and GL bookings have separate unique identities and reconciliation history. Pending commission effects must be reviewed/booked before any certified period close. This extension does not implement performance-revenue recognition, cost amortization/impairment, debit notes, provider chargebacks/fees, FX, historical cutovers or live ETA submission.
+
+## Implemented source exceptions and treasury FX
+| Authoritative event | Debit | Credit | Guard |
+|---|---|---|---|
+| Reviewed pending-source void/replacement | None | None | Original unposted journal/source retained; reservation releases; linked replacement starts as a new draft. No posted void. |
+| Actual provider chargeback | Original unallocated advance and/or reopened AR | Original mapped bank | Original clearing/released allocations and shared return caps. Commercial sale/VAT stay unchanged. |
+| Separate evidenced provider fee | Reviewed fee expense | Bank | Separate from customer amount and commission reversal basis. |
+| Approved treasury currency purchase | FX bank at evidenced EGP cost | EGP settlement bank | Original units, EGP-per-unit rate/date and statement evidence; fx control reconciles to GL. |
+| Remaining foreign-bank revaluation | FX bank for gain, or named unrealized net FX for loss | Named unrealized net FX for gain, or FX bank for loss | Approved date/rate and current remaining units; no unit/cost change. |
+| Weighted-average FX settlement | EGP bank proceeds; recycle unrealized gain or recognize realized loss as applicable | FX bank carrying portion; recycle unrealized loss or recognize realized gain as applicable | Original foreign units, weighted cost and current carrying basis retained. |
+| Historical opening review/acknowledgment | None | None | Immutable preview only. No import, cutover-date update or posting endpoint. |
+
+For a treasury settlement with EGP proceeds P, historical weighted cost H and carrying amount C: bank DrP, foreign bank CrC, net unrealized Dr(C-H), net realized Cr(P-H), reversing debit/credit for negative signed differences. Thus both total GL and remaining foreign-unit/cost/carrying balances reconcile without a balancing plug. Net FX presentation is explicit owner-approved policy, not an inferred accounting framework. Last settlement consumes all residual cost/carrying and recycles unrealized balance. Posting replays produce one FX/control/outbox effect.
+
+Provider reversals do not cancel the underlying contract. A later commercial credit uses the original invoice tax snapshot. Historical figures, bank openings and FX sales are not silently converted into this new treasury stream.

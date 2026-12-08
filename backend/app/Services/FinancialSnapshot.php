@@ -76,6 +76,12 @@ class FinancialSnapshot
                     ->join('accounting_refund_authorizations as a', 'a.id', '=', 'r.authorization_id')->join('accounting_sales_clearings as c', 'c.id', '=', 'a.clearing_id')
                     ->join('payments as p', 'p.id', '=', 'c.payment_id')->whereIn('r.enrollment_id', $enrollments->pluck('id'))->where('r.status', 'confirmed')
                     ->get(['r.enrollment_id', 'r.gross_minor', 'p.payment_schedule_id'])->groupBy('enrollment_id');
+                if (Schema::hasTable('accounting_sales_chargebacks')) {
+                    $reversals=DB::table('accounting_sales_chargebacks as r')->join('accounting_outbox as o','o.journal_id','=','r.journal_id')
+                        ->join('accounting_sales_clearings as c','c.id','=','r.clearing_id')->join('payments as p','p.id','=','c.payment_id')
+                        ->whereIn('r.enrollment_id',$enrollments->pluck('id'))->where('r.status','confirmed')->get(['r.enrollment_id','r.gross_minor','p.payment_schedule_id'])->groupBy('enrollment_id');
+                    foreach($reversals as$id=>$rows){$sourceRefunds[$id]=($sourceRefunds[$id]??collect())->concat($rows);}
+                }
                 foreach ($enrollments as $en) {
                     $credit = (int) ($sourceCredits[$en->id] ?? collect())->sum('gross_minor');
                     $refund = (int) ($sourceRefunds[$en->id] ?? collect())->sum('gross_minor'); $remaining = $credit;

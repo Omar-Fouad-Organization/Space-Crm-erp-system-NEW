@@ -90,9 +90,9 @@ class AccountingCommissionBridge
             $target = CommissionMath::proportion(CommissionMath::cents($v->approved_ceiling), max(0, CommissionMath::cents($v->gross_contract) - $cash['credits'] - $r->gross_minor), CommissionMath::cents($v->gross_contract));
             $l->append($a, $v, 'credit_ceiling', $key, $actor->id, 'Credit reduces unearned potential; no returned cash is assumed.',
                 ['potential_delta' => min(0, max($target, $b['earned_delta']) - $b['potential_delta']), 'sales_credit_delta' => $r->gross_minor, 'effective_date' => $r->document_date]);
-        } elseif ($event->kind === 'refund') {
-            $r = DB::table('accounting_sales_refunds')->find($event->source_id);
-            $auth = DB::table('accounting_refund_authorizations')->find($r->authorization_id); $clearing = DB::table('accounting_sales_clearings')->find($auth->clearing_id);
+        } elseif (in_array($event->kind,['refund','chargeback'],true)) {
+            $r = DB::table($event->kind==='refund'?'accounting_sales_refunds':'accounting_sales_chargebacks')->find($event->source_id);
+            $clearingId=$event->kind==='refund'?DB::table('accounting_refund_authorizations')->where('id',$r->authorization_id)->value('clearing_id'):$r->clearing_id;$clearing=DB::table('accounting_sales_clearings')->find($clearingId);
             $lot = DB::table('commission_ledger_entries')->where('event_key', 'sales:clearing:'.$clearing->id)->lockForUpdate()->firstOrFail();
             $state = $l->lots($a->id)[$lot->id];
             $previous = DB::table('commission_ledger_entries')->where('source_entry_id', $lot->id)->lockForUpdate()->get()->sum(fn ($e) => -CommissionMath::cents($e->sales_cash_delta));
@@ -104,7 +104,7 @@ class AccountingCommissionBridge
             $l->append($a, $v, 'reversal', $key, $actor->id, 'Executed refund reverses original settlement lot and rate exactly once.',
                 ['source_entry_id' => $lot->id, 'payment_id' => $lot->payment_id, 'earned_delta' => -$reversal,
                     'potential_delta' => min(0, max($ceiling, $b['earned_delta'] - $reversal) - $b['potential_delta']),
-                    'approved_delta' => -max(0, $state['approved_delta'] - ($state['earned_delta'] - $reversal)), 'sales_cash_delta' => -$r->gross_minor, 'effective_date' => $r->executed_on]);
+                    'approved_delta' => -max(0, $state['approved_delta'] - ($state['earned_delta'] - $reversal)), 'sales_cash_delta' => -$r->gross_minor, 'effective_date' => $event->kind==='refund'?$r->executed_on:$r->reversed_on]);
         }
     }
 

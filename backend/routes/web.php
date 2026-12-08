@@ -18,6 +18,18 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::get('{entity}/sales-ledger/{deal}', [$c, 'salesLedger'])->whereNumber(['entity', 'deal']);
     Route::post('{entity}/sales-sources/{kind}', [$c, 'prepareSales'])->whereNumber('entity')->whereIn('kind', ['enrollments', 'invoices', 'clearings', 'allocations', ...\App\Services\AccountingSalesAdjustments::KINDS]);
     Route::post('{entity}/sales-sources/{kind}/{source}/approve', [$c, 'approveSales'])->whereNumber(['entity', 'source'])->whereIn('kind', ['enrollments', 'invoices', 'clearings', 'allocations', ...\App\Services\AccountingSalesAdjustments::KINDS]);
+    Route::post('{entity}/source-amendments/{kind}/{source}', [$c, 'amendSource'])->whereNumber(['entity','source'])->whereIn('kind', array_keys(\App\Services\AccountingSourceAmendments::TABLES));
+    Route::post('{entity}/source-amendments/{amendment}/approve', [$c, 'approveAmendment'])->whereNumber(['entity','amendment']);
+    Route::get('{entity}/cutover-reviews',[$c,'cutoverOverview'])->whereNumber('entity');
+    Route::post('{entity}/cutover-reviews',[$c,'cutoverPrepare'])->whereNumber('entity');
+    Route::post('{entity}/cutover-reviews/{review}/review',[$c,'cutoverReview'])->whereNumber(['entity','review']);
+    Route::get('{entity}/fx', [$c,'fxOverview'])->whereNumber('entity');
+    Route::post('{entity}/fx/profiles',[$c,'fxProfile'])->whereNumber('entity');
+    Route::post('{entity}/fx/profiles/{profile}/approve',[$c,'fxProfileApprove'])->whereNumber(['entity','profile']);
+    Route::post('{entity}/fx/documents',[$c,'fxDocument'])->whereNumber('entity');
+    Route::post('{entity}/fx/documents/{document}/approve',[$c,'fxApprove'])->whereNumber(['entity','document']);
+    Route::post('{entity}/fx/documents/{document}/voids',[$c,'fxVoid'])->whereNumber(['entity','document']);
+    Route::post('{entity}/fx/voids/{void}/approve',[$c,'fxVoidApprove'])->whereNumber(['entity','void']);
     Route::post('{entity}/journals', [$c, 'draft'])->whereNumber('entity');
     Route::get('{entity}/journals/{journal}', [$c, 'journal'])->whereNumber(['entity', 'journal']);
     Route::post('{entity}/journals/{journal}/{action}', [$c, 'transition'])->whereNumber(['entity', 'journal'])->whereIn('action', ['submit', 'approve', 'post']);

@@ -205,8 +205,8 @@ class AccountingSalesPosting
             && $invoice->status === 'issued' && $receipt->status === 'confirmed' && $this->postedSource('invoice', $invoice->id)
             && $this->postedSource('clearing', $receipt->id) && $a->accounting_date >= max($invoice->accounting_date, $receipt->accounting_date), 422, 'Allocate posted sources for the same enrollment, client, exhibition and currency.');
         $reserved = DB::table('accounting_sales_allocations')->where('enrollment_id', $en->id)->where('status', 'approved')->lockForUpdate()->get();
-        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCreditAr($en->id)
-            && $reserved->where('clearing_id', $receipt->id)->sum('gross_minor') + $a->gross_minor <= $receipt->gross_minor + app(AccountingSalesAdjustments::class)->releasedAdvance($receipt->id) - app(AccountingSalesAdjustments::class)->reservedRefunds($receipt->id), 422, 'Allocation exceeds the unallocated receipt or outstanding invoice. Approved pending postings also reserve their allocation.');
+        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCreditAr($en->id) + app(AccountingChargebacks::class)->released('invoice_id',$invoice->id)
+            && $reserved->where('clearing_id', $receipt->id)->sum('gross_minor') + $a->gross_minor <= $receipt->gross_minor + app(AccountingSalesAdjustments::class)->releasedAdvance($receipt->id) + app(AccountingChargebacks::class)->released('clearing_id',$receipt->id) - app(AccountingSalesAdjustments::class)->reservedRefunds($receipt->id), 422, 'Allocation exceeds the unallocated receipt or outstanding invoice. Approved pending postings also reserve their allocation.');
     }
 
     public function approve(int $entity, string $kind, int $id, object $actor): int
@@ -325,12 +325,14 @@ class AccountingSalesPosting
                     $release = $kind === 'clearings' ? $adjustments->releasedAdvance($r->id) : 0;
                     $refund = $kind === 'clearings' ? $adjustments->executedForClearing($r->id) : 0;
                     $reservedRefund = $kind === 'clearings' ? $adjustments->reservedRefunds($r->id) : 0;
-                    $r->remaining_minor = (int) $r->gross_minor - $posted - $creditAr + $release - $refund;
-                    $r->available_minor = (int) $r->gross_minor - $reserved - ($kind === 'invoices' ? $adjustments->reservedCreditAr($r->enrollment_id) : 0) + $release - $reservedRefund;
+                    $reopened=app(AccountingChargebacks::class)->released($kind==='invoices'?'invoice_id':'clearing_id',$r->id);
+                    $r->remaining_minor = $reopened + (int) $r->gross_minor - $posted - $creditAr + $release - $refund;
+                    $r->available_minor = $reopened + (int) $r->gross_minor - $reserved - ($kind === 'invoices' ? $adjustments->reservedCreditAr($r->enrollment_id) : 0) + $release - $reservedRefund;
                 }
             }
         }
         $result += app(AccountingSalesAdjustments::class)->adjustmentOverview($entity, $en, $actor);
+        $result += app(AccountingSourceAmendments::class)->overview($entity, $deal, $actor);
         return $result + ['basis' => 'Issued accounting invoices are not ETA-submitted fiscal documents. Clearing is an independently reviewed manual attestation, not an automated bank confirmation.'];
     }
 

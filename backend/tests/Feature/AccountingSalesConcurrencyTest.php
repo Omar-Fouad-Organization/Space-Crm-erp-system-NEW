@@ -46,6 +46,16 @@ class AccountingSalesConcurrencyTest extends TestCase
             foreach ($workers as $p) { if ($p->isRunning()) { $p->stop(); } }
         }
     }
+    public function test_competing_fx_approvals_and_duplicate_posts_have_one_position_effect():void{
+        $f=new SalesLedgerFixture(['fx_treasury'=>'weighted_average_net_pnl']);config(['accounting.fx_enabled'=>true]);$l=app(AccountingLedger::class);$fx=app(\App\Services\AccountingFx::class);$accounts=[];
+        foreach(['foreign'=>['1045','Synthetic USD bank','asset','debit'],'realized'=>['4750','Synthetic net realized FX','income','credit'],'unrealized'=>['4760','Synthetic net unrealized FX','income','credit']]as$k=>[$code,$name,$type,$normal])$accounts[$k]=$l->configure($f->entity,'accounts',['code'=>$code,'name'=>$name,'type'=>$type,'normal_balance'=>$normal,'posting'=>true],$f->maker);
+        $profile=$fx->prepareProfile($f->entity,['command_key'=>(string)Str::uuid(),'currency'=>'USD','starts_on'=>'2026-12-08','foreign_bank_account_id'=>$accounts['foreign'],'base_bank_account_id'=>$f->accounts['1010'],'realized_account_id'=>$accounts['realized'],'unrealized_account_id'=>$accounts['unrealized'],'reason'=>'Synthetic race mapping independently reviewed'],$f->maker);$fx->approveProfile($f->entity,$profile,$f->reviewer);
+        $v=['profile_id'=>$profile,'kind'=>'purchase','foreign_amount'=>'100','rate'=>'50','rate_date'=>'2026-12-08','document_date'=>'2026-12-08','accounting_date'=>'2026-12-08','period_id'=>$f->period,'policy_id'=>$f->policy,'evidence_reference'=>'Synthetic actual bank exchange proof','reason'=>'Synthetic concurrent treasury approval review'];
+        $a=$fx->prepare($f->entity,['command_key'=>(string)Str::uuid(),'statement_reference'=>'SYNTH-FX-RACE-A',...$v],$f->maker);$b=$fx->prepare($f->entity,['command_key'=>(string)Str::uuid(),'statement_reference'=>'SYNTH-FX-RACE-B',...$v],$f->maker);
+        $base=['entity'=>$f->entity,'actor'=>$f->reviewer->id];$r=$this->race([[...$base,'action'=>'fx_approve','source'=>$a],[...$base,'action'=>'fx_approve','source'=>$b]]);sort($r);$this->assertSame(['approved','blocked'],$r);
+        $d=DB::table('accounting_fx_documents')->where('status','approved')->first();$l->transition($f->entity,$d->journal_id,'submit',$f->maker);$l->transition($f->entity,$d->journal_id,'approve',$f->reviewer);
+        $r=$this->race([[...$base,'action'=>'post','source'=>$d->journal_id],[...$base,'action'=>'post','source'=>$d->journal_id]]);$this->assertSame(['posted','posted'],$r);$this->assertSame(10000,$fx->state($profile)['foreign_minor']);$this->assertSame(1,DB::table('accounting_fx_entries')->count());$this->assertSame(1,DB::table('accounting_outbox')->count());
+    }
 
     public function test_credit_refund_approvals_executions_and_duplicate_posts_serialize_current_capacity(): void
     {

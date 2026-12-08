@@ -5,6 +5,10 @@ return [
     'posting_enabled' => env('ACCOUNTING_POSTING_ENABLED', false),
     'sales_posting_enabled' => env('ACCOUNTING_SALES_POSTING_ENABLED', false),
     'sales_adjustments_enabled' => env('ACCOUNTING_SALES_ADJUSTMENTS_ENABLED', false),
+    'source_amendments_enabled' => env('ACCOUNTING_SOURCE_AMENDMENTS_ENABLED', false),
+    'chargebacks_enabled' => env('ACCOUNTING_CHARGEBACKS_ENABLED', false),
+    'fx_enabled' => env('ACCOUNTING_FX_ENABLED', false),
+    'cutover_review_enabled' => env('ACCOUNTING_CUTOVER_REVIEW_ENABLED', false),
     'currency' => 'EGP',
     'timezone' => 'Africa/Cairo',
 ];

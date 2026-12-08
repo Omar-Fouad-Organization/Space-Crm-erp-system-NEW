@@ -14,7 +14,7 @@ class SalesLedgerFixture
     public int $entity; public int $period; public int $policy; public int $tax; public int $deal; public int $invoiceRef; public int $schedule;
     public array $accounts; public array $enrollInput;
 
-    public function __construct()
+    public function __construct(array $policyRules = [])
     {
         if (!app()->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1'
             || !empty(config('database.connections.mysql.url'))) { throw new \RuntimeException('Synthetic sales fixtures require an isolated testing connection.'); }
@@ -32,7 +32,7 @@ class SalesLedgerFixture
         $this->accounts = DB::table('accounting_accounts')->where('entity_id', $this->entity)->pluck('id', 'code')->all();
         $this->period = $l->configure($this->entity, 'periods', ['name' => 'Synthetic 2026 period', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], $this->maker);
         $this->policy = $l->configure($this->entity, 'policies', ['framework' => 'Synthetic reviewed invoice-date policy, not statutory compliance',
-            'effective_from' => '2026-01-01', 'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic booth consideration deferred until performance evidence', 'commission_cost' => 'expense']], $this->maker);
+            'effective_from' => '2026-01-01', 'rules' => ['rounding' => 'HALF_UP', 'recognition' => 'Synthetic booth consideration deferred until performance evidence', 'commission_cost' => 'expense', ...$policyRules]], $this->maker);
         $l->approvePolicy($this->entity, $this->policy, $this->reviewer);
         $this->tax = $g->taxDraft($this->entity, ['code' => 'SYNTH_VAT', 'name' => 'Synthetic rate only', 'treatment' => 'standard', 'rate' => '14',
             'input_recoverable' => false, 'effective_from' => '2026-01-01', 'change_reason' => 'Synthetic approved test tax setting'], $this->maker);

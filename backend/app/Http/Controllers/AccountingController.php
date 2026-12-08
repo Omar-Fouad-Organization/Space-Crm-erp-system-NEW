@@ -88,6 +88,20 @@ class AccountingController extends Controller
         return response()->json(['id' => $posting->approve($entity, $kind, $source, $request->user()), 'gl_posted' => false]);
     }
 
+    public function amendSource(int $entity, string $kind, int $source, Request $request, \App\Services\AccountingSourceAmendments $service)
+    { return response()->json(['id'=>$service->request($entity,$kind,$source,$request->all(),$request->user())],201); }
+    public function approveAmendment(int $entity, int $amendment, Request $request, \App\Services\AccountingSourceAmendments $service)
+    { abort_if(count($request->all())>0,422); return response()->json(['replacement_id'=>$service->approveAmendment($entity,$amendment,$request->user()),'gl_posted'=>false]); }
+    public function fxOverview(int $entity, Request $r, \App\Services\AccountingFx $s){return response()->json($s->overview($entity,$r->user()));}
+    public function fxProfile(int $entity, Request $r, \App\Services\AccountingFx $s){return response()->json(['id'=>$s->prepareProfile($entity,$r->all(),$r->user())],201);}
+    public function fxProfileApprove(int $entity,int $profile, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);$s->approveProfile($entity,$profile,$r->user());return response()->json(['approved'=>true]);}
+    public function fxDocument(int $entity, Request $r, \App\Services\AccountingFx $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function fxApprove(int $entity,int $document, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);return response()->json(['id'=>$s->approve($entity,$document,$r->user())]);}
+    public function fxVoid(int $entity,int $document, Request $r, \App\Services\AccountingFx $s){return response()->json(['id'=>$s->requestVoid($entity,$document,$r->all(),$r->user())],201);}
+    public function fxVoidApprove(int $entity,int $void, Request $r, \App\Services\AccountingFx $s){abort_if(count($r->all())>0,422);$s->approveVoid($entity,$void,$r->user());return response()->json(['approved'=>true]);}
+    public function cutoverOverview(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json($s->overview($entity,$r->user()));}
+    public function cutoverPrepare(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function cutoverReview(int $entity,int $review,Request $r,\App\Services\AccountingCutoverReview $s){abort_if(count($r->all())>0,422);$s->review($entity,$review,$r->user());return response()->json(['reviewed'=>true,'activated'=>false]);}
     public function captureSales(int $entity, int $deal, Request $request, \App\Services\AccountingSalesBridge $bridge)
     {
         abort_if(array_diff(array_keys($request->all()), ['source_sha256']), 422);

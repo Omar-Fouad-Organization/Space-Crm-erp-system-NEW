@@ -9,12 +9,12 @@ use Illuminate\Support\Facades\Validator;
 
 class AccountingSalesAdjustments extends AccountingSalesPosting
 {
-    public const KINDS = ['credit_notes', 'refund_authorizations', 'refunds', 'commission_profiles', 'commission_posts'];
-    public const EVENTS = ['credit_note', 'refund_authorization', 'refund', 'commission_post'];
-    private const TABLES = ['credit_notes' => 'accounting_sales_credit_notes', 'refund_authorizations' => 'accounting_refund_authorizations',
+    public const KINDS = ['chargebacks', 'credit_notes', 'refund_authorizations', 'refunds', 'commission_profiles', 'commission_posts'];
+    public const EVENTS = ['chargeback', 'credit_note', 'refund_authorization', 'refund', 'commission_post'];
+    private const TABLES = ['chargebacks'=>'accounting_sales_chargebacks', 'credit_notes' => 'accounting_sales_credit_notes', 'refund_authorizations' => 'accounting_refund_authorizations',
         'refunds' => 'accounting_sales_refunds', 'commission_profiles' => 'accounting_sales_commission_profiles', 'commission_posts' => 'accounting_commission_posts'];
-    private const FINAL = ['credit_notes' => 'issued', 'refund_authorizations' => 'approved', 'refunds' => 'confirmed', 'commission_profiles' => 'approved', 'commission_posts' => 'approved'];
-    private const EVENT = ['credit_notes' => 'credit_note', 'refund_authorizations' => 'refund_authorization', 'refunds' => 'refund', 'commission_posts' => 'commission_post'];
+    private const FINAL = ['chargebacks'=>'confirmed', 'credit_notes' => 'issued', 'refund_authorizations' => 'approved', 'refunds' => 'confirmed', 'commission_profiles' => 'approved', 'commission_posts' => 'approved'];
+    private const EVENT = ['chargebacks'=>'chargeback', 'credit_notes' => 'credit_note', 'refund_authorizations' => 'refund_authorization', 'refunds' => 'refund', 'commission_posts' => 'commission_post'];
 
     public function adjustmentsEnabled(): bool { return $this->enabled() && config('accounting.sales_adjustments_enabled') && Schema::hasTable('accounting_sales_credit_notes'); }
 
@@ -34,14 +34,14 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
 
     public function postedCredits(int $enrollment): int { return (int) $this->records('credit_notes', $enrollment, true)->sum('gross_minor'); }
     public function reservedCredits(int $enrollment): int { return (int) $this->records('credit_notes', $enrollment)->sum('gross_minor'); }
-    public function postedRefunds(int $enrollment): int { return (int) $this->records('refunds', $enrollment, true)->sum('gross_minor'); }
+    public function postedRefunds(int $enrollment): int { return (int) $this->records('refunds', $enrollment, true)->sum('gross_minor') + app(AccountingChargebacks::class)->total($enrollment,true); }
     public function postedCreditAr(int $enrollment): int { return (int) $this->records('credit_notes', $enrollment, true)->sum('to_ar_minor'); }
     public function executedForClearing(int $clearing): int
     {
         if (!Schema::hasTable('accounting_sales_refunds')) { return 0; }
         $ids = DB::table('accounting_refund_authorizations')->where('clearing_id', $clearing)->pluck('id');
         return (int) DB::table('accounting_sales_refunds')->whereIn('authorization_id', $ids)->where('status', 'confirmed')->get()
-            ->filter(fn ($r) => $this->postedJournal($r->journal_id))->sum('gross_minor');
+            ->filter(fn ($r) => $this->postedJournal($r->journal_id))->sum('gross_minor') + app(AccountingChargebacks::class)->total((int)DB::table('accounting_sales_clearings')->where('id',$clearing)->value('enrollment_id'),true,$clearing);
     }
 
     /** Derived CRM presentation only. Original schedules and receipts are never rewritten. */
@@ -67,6 +67,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             $schedule = DB::table('payments')->where('id', $clearing->payment_id)->value('payment_schedule_id');
             $scheduleRefunds[$schedule] = ($scheduleRefunds[$schedule] ?? 0) + $r->gross_minor;
         }
+        if(Schema::hasTable('accounting_sales_chargebacks')){foreach(DB::table('accounting_sales_chargebacks')->where('enrollment_id',$en->id)->where('status','confirmed')->when(DB::transactionLevel()>0,fn($q)=>$q->lockForUpdate())->get()as$r){if(!$this->postedJournal($r->journal_id))continue;$payment=DB::table('accounting_sales_clearings')->where('id',$r->clearing_id)->value('payment_id');$schedule=DB::table('payments')->where('id',$payment)->value('payment_schedule_id');$scheduleRefunds[$schedule]=($scheduleRefunds[$schedule]??0)+$r->gross_minor;}}
         $gross = DB::table('payments')->whereIn('payment_schedule_id', $schedules->pluck('id'))->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->sum(fn ($r) => CommissionMath::cents($r->amount));
         $result = compact('credits', 'refunds', 'gross', 'scheduleCredits', 'scheduleRefunds');
         if ($cacheable) { request()->attributes->set($key, $result); } return $result;
@@ -76,7 +77,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     {
         if (!Schema::hasTable('accounting_refund_authorizations')) { return 0; }
         return (int) DB::table('accounting_refund_authorizations')->where('clearing_id', $clearing)->where('status', 'approved')
-            ->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->sum('gross_minor');
+            ->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->sum('gross_minor') + app(AccountingChargebacks::class)->total((int)DB::table('accounting_sales_clearings')->where('id',$clearing)->value('enrollment_id'),false,$clearing);
     }
 
     public function releasedAdvance(int $clearing): int
@@ -109,6 +110,11 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
 
     private function creditPlan(int $entity, object $en, int $invoiceId, int $amount, object $actor): array
     {
+        if (Schema::hasTable('accounting_sales_chargebacks')) {
+            foreach (DB::table('accounting_sales_chargebacks')->where('enrollment_id',$en->id)->where('status','confirmed')->lockForUpdate()->get() as $reversal) {
+                abort_unless($this->postedJournal($reversal->journal_id),422,'Resolve the pending chargeback before crediting the invoice.');
+            }
+        }
         $invoice = $this->row('invoices', $entity, $invoiceId, $actor);
         abort_unless((int) $invoice->enrollment_id === (int) $en->id && $this->postedSource('invoice', $invoice->id), 422, 'Credit a posted invoice in this enrollment.');
         $prior = $this->records('credit_notes', $en->id);
@@ -119,11 +125,11 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         abort_unless($amount > 0 && $credited + $amount <= $invoice->gross_minor, 422, 'Credit exceeds the original invoice consideration.');
         $targetNet = CommissionMath::proportion((int) $invoice->net_minor, $credited + $amount, (int) $invoice->gross_minor);
         $net = $targetNet - (int) $prior->sum('net_minor'); $vat = $amount - $net;
-        $ar = min($amount, max(0, (int) $invoice->gross_minor - (int) $allocations->sum('gross_minor') - (int) $prior->sum('to_ar_minor')));
+        $ar = min($amount, max(0, (int) $invoice->gross_minor - (int) $allocations->sum('gross_minor') + app(AccountingChargebacks::class)->released('invoice_id',$invoiceId) - (int) $prior->sum('to_ar_minor')));
         $advance = $amount - $ar; $left = $advance; $releases = [];
         foreach ($allocations as $a) {
-            $used = (int) DB::table('accounting_credit_releases')->where('allocation_id', $a->id)->lockForUpdate()->get()->sum('gross_minor');
-            $release = min($left, max(0, (int) $a->gross_minor - $used));
+            $used = (int) DB::table('accounting_credit_releases as r')->join('accounting_sales_credit_notes as c', 'c.id', '=', 'r.credit_note_id')->where('r.allocation_id', $a->id)->where('c.status', 'issued')->lockForUpdate()->get(['r.gross_minor'])->sum('gross_minor');
+            $release = min($left, max(0, (int) $a->gross_minor - $used - app(AccountingChargebacks::class)->released('allocation_id',$a->id,false)));
             if ($release > 0) { $releases[] = ['allocation_id' => (int) $a->id, 'clearing_id' => (int) $a->clearing_id, 'gross_minor' => $release]; $left -= $release; }
         }
         abort_unless($left === 0, 422, 'Paid credit cannot be traced to original posted allocations.');
@@ -137,7 +143,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         abort_unless((int) $receipt->enrollment_id === (int) $en->id && $this->postedSource('clearing', $receipt->id) && $r->accounting_date >= $receipt->accounting_date,
             422, 'Refund approval must reference posted funds from this enrollment.');
         $allocated = (int) DB::table('accounting_sales_allocations')->where('clearing_id', $receipt->id)->where('status', 'approved')->lockForUpdate()->get()->sum('gross_minor');
-        $available = (int) $receipt->gross_minor - $allocated + $this->releasedAdvance($receipt->id) - $this->reservedRefunds($receipt->id);
+        $available = (int) $receipt->gross_minor - $allocated + $this->releasedAdvance($receipt->id) + app(AccountingChargebacks::class)->released('clearing_id',$receipt->id) - $this->reservedRefunds($receipt->id);
         abort_unless($r->gross_minor > 0 && $r->gross_minor <= $available, 422, 'Only unallocated funds or paid credits released from original allocations can be approved for refund.');
         $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $r->refund_account_id)->lockForUpdate()->first();
         abort_unless($account && $account->posting && $account->type === 'liability' && $account->normal_balance === 'credit' && $account->control_ledger === 'customer'
@@ -162,6 +168,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         $rules = ['command_key' => 'required|uuid', 'enrollment_id' => 'required|integer', 'reason' => 'required|string|min:8|max:2000'];
         if ($kind !== 'commission_profiles') { $rules += ['period_id' => 'required|integer', 'policy_id' => 'required|integer', 'document_date' => 'required|date_format:Y-m-d', 'accounting_date' => 'required|date_format:Y-m-d|after_or_equal:document_date']; }
         $rules += match ($kind) {
+            'chargebacks' => ['clearing_id'=>'required|integer','amount'=>'required|string','fee_amount'=>'required|string','fee_account_id'=>'nullable|integer','reversed_on'=>'required|date_format:Y-m-d','reversal_reference'=>'required|string|min:8|max:191','evidence_reference'=>'required|string|min:12|max:4000'],
             'credit_notes' => ['invoice_id' => 'required|integer', 'amount' => 'required|string'],
             'refund_authorizations' => ['clearing_id' => 'required|integer', 'amount' => 'required|string', 'refund_account_id' => 'required|integer'],
             'refunds' => ['authorization_id' => 'required|integer', 'amount' => 'required|string', 'executed_on' => 'required|date_format:Y-m-d', 'execution_reference' => 'required|string|min:8|max:191', 'evidence_reference' => 'required|string|min:12|max:4000'],
@@ -178,7 +185,8 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             if ($old) { abort_unless(hash_equals($old->request_sha256, $hash), 409, 'Command key already belongs to another adjustment.'); return $old->id; }
             $data = $v; if (isset($data['amount'])) { $data['gross_minor'] = AccountingLedger::minor($data['amount']); unset($data['amount']); }
             if ($kind !== 'commission_profiles') { $this->dates($entity, $v); abort_unless($v['accounting_date'] >= $en->starts_on, 422); }
-            if ($kind === 'credit_notes') {
+            if ($kind === 'chargebacks') { $data['fee_minor']=AccountingLedger::minor($data['fee_amount']);unset($data['fee_amount']);$data['fee_account_id']=$data['fee_minor']>0?($data['fee_account_id']??null):null;$data += app(AccountingChargebacks::class)->plan($entity,$en,(object)$data,$actor); }
+            elseif ($kind === 'credit_notes') {
                 $invoice = $this->row('invoices', $entity, $v['invoice_id'], $actor);
                 abort_unless($v['document_date'] >= $invoice->document_date && $v['accounting_date'] >= $invoice->accounting_date, 422, 'Credit dates cannot precede the original invoice.');
                 $data += $this->creditPlan($entity, $en, $v['invoice_id'], $data['gross_minor'], $actor);
@@ -209,7 +217,8 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             if ($r->status === self::FINAL[$kind]) { return $kind === 'commission_profiles' ? $r->id : $r->journal_id; }
             abort_unless($r->status === 'draft', 409); $extra = [];
             if ($kind !== 'commission_profiles') { $this->dates($entity, $r); abort_unless($r->document_date <= now('Africa/Cairo')->toDateString(), 422, 'A future request is not an issued or executed financial event.'); }
-            if ($kind === 'credit_notes') {
+            if ($kind === 'chargebacks') { $plan=app(AccountingChargebacks::class)->plan($entity,$en,$r,$actor);abort_unless($plan['to_ar_minor']===$r->to_ar_minor && $plan['to_advance_minor']===$r->to_advance_minor && $this->digest(json_decode($plan['release_snapshot'],true))===$this->digest(json_decode($r->release_snapshot,true)),409,'Original reversal capacity changed.'); }
+            elseif ($kind === 'credit_notes') {
                 $plan = $this->creditPlan($entity, $en, $r->invoice_id, $r->gross_minor, $actor);
                 foreach (['net_minor', 'vat_minor', 'to_ar_minor', 'to_advance_minor'] as $key) { abort_unless((int) $r->$key === $plan[$key], 409, 'Credit capacity changed; prepare a new snapshot.'); }
                 abort_unless($this->digest(json_decode($r->release_snapshot, true)) === $this->digest(json_decode($plan['release_snapshot'], true)), 409, 'Original payment release plan changed.');
@@ -229,6 +238,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
                 $extra['journal_id'] = app(AccountingLedger::class)->draft($entity, $payload, User::findOrFail($r->created_by), $event);
             }
             DB::table(self::TABLES[$kind])->where('id', $id)->update(['status' => self::FINAL[$kind], 'approved_by' => $actor->id, 'approved_at' => now(), ...$extra]);
+            if ($kind === 'chargebacks') { foreach(json_decode($r->release_snapshot,true)as$release){DB::table('accounting_chargeback_releases')->insert(['entity_id'=>$entity,'chargeback_id'=>$id,...$release]);} }
             if ($kind === 'credit_notes') {
                 foreach (json_decode($r->release_snapshot, true) as $release) { DB::table('accounting_credit_releases')->insert(['entity_id' => $entity, 'credit_note_id' => $id, ...$release]); }
             }
@@ -240,7 +250,8 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     private function adjustmentPlan(int $entity, string $kind, object $r, object $en): array
     {
         $lines = []; $add = function ($account, $debit, $credit) use (&$lines) { if ($debit || $credit) { $lines[] = ['account_id' => (int) $account, 'debit' => CommissionMath::money((int) $debit), 'credit' => CommissionMath::money((int) $credit)]; } };
-        if ($kind === 'credit_note') {
+        if ($kind === 'chargeback') { $add($en->receivable_account_id,$r->to_ar_minor,0);$add($en->liability_account_id,$r->to_advance_minor,0);$add($r->fee_account_id,$r->fee_minor,0);$add($en->bank_account_id,0,$r->gross_minor+$r->fee_minor); }
+        elseif ($kind === 'credit_note') {
             $add($en->liability_account_id, $r->net_minor, 0); $add($en->tax_account_id, $r->vat_minor, 0);
             $add($en->receivable_account_id, 0, $r->to_ar_minor); $add($en->liability_account_id, 0, $r->to_advance_minor);
         } elseif ($kind === 'refund_authorization') { $add($en->liability_account_id, $r->gross_minor, 0); $add($r->refund_account_id, 0, $r->gross_minor); }
@@ -258,6 +269,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     public function beforeAdjustmentPost(object $journal, object $event, object $actor): void
     {
         abort_unless($this->adjustmentsEnabled(), 503, 'Adjustment posting dependency is disabled.');
+        if ($event->kind==='chargeback') { abort_unless(app(AccountingChargebacks::class)->available(),503,'Chargeback posting is disabled.'); }
         $kind = array_search($event->kind, self::EVENT, true); $en = $this->enrollment($journal->entity_id, $event->enrollment_id, $actor);
         if ($kind === 'commission_posts') { $this->commissionAccess($en, $actor); $this->commissionAuthority($en); }
         $r = $this->adjustmentRow($kind, $journal->entity_id, $event->source_id, $actor);
@@ -285,17 +297,18 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     public function afterSourcePost(object $journal, object $actor): void
     {
         $event = DB::table('accounting_sales_events')->where('journal_id', $journal->id)->first();
-        if ($event && in_array($event->kind, ['clearing', 'credit_note', 'refund'], true)) { app(AccountingCommissionBridge::class)->sourcePosted($event, $actor); }
+        if ($event && in_array($event->kind, ['clearing', 'credit_note', 'refund', 'chargeback'], true)) { app(AccountingCommissionBridge::class)->sourcePosted($event, $actor); }
     }
 
     public function adjustmentOverview(int $entity, $enrollments, object $actor): array
     {
         if (!Schema::hasTable('accounting_sales_credit_notes')) { return ['adjustments_enabled' => false]; }
-        $result = ['adjustments_enabled' => $this->adjustmentsEnabled()];
+        $result = ['adjustments_enabled' => $this->adjustmentsEnabled(), 'chargebacks_enabled'=>app(AccountingChargebacks::class)->available()];
         $commissionDeals = app(PermissionPolicy::class)->allows('commissions.view', $actor)
             ? app(CommissionAccess::class)->commissions($actor)->pluck('deal_id') : collect();
         $commissionEnrollments = $enrollments->whereIn('deal_id', $commissionDeals)->pluck('id');
         foreach (self::TABLES as $kind => $table) {
+            if(!Schema::hasTable($table)){ $result[$kind]=collect();continue; }
             $rows = $this->scoped(DB::table($table)->where('entity_id', $entity)->whereIn('enrollment_id', $enrollments->pluck('id')), $actor)->orderByDesc('id')->get();
             if (str_starts_with($kind, 'commission_')) { $rows = $rows->whereIn('enrollment_id', $commissionEnrollments)->values(); }
             foreach ($rows as $r) { if (property_exists($r, 'journal_id')) { $r->journal_status = $r->journal_id ? DB::table('accounting_journals')->where('id', $r->journal_id)->value('status') : null; } }
