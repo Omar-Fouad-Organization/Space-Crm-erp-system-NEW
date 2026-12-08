@@ -26,7 +26,7 @@ class AccountingSourceAmendments extends AccountingSalesPosting
     {
         $eventKind=['chargebacks'=>'chargeback','invoices'=>'invoice','clearings'=>'clearing','allocations'=>'allocation','credit_notes'=>'credit_note','refund_authorizations'=>'refund_authorization','refunds'=>'refund','commission_posts'=>'commission_post'][$kind];
         $event=DB::table('accounting_sales_events')->where('entity_id',$entity)->where('kind',$eventKind)->where('source_id',$source)->first();
-        return $event?DB::table('accounting_journals')->where('id',$event->journal_id)->lockForUpdate()->first():null;
+        $journal=$event?->journal_id??app(AccountingCustomerOpening::class)->journal($eventKind,$source);return $journal?DB::table('accounting_journals')->where('id',$journal)->lockForUpdate()->first():null;
     }
     private function snapshot(object $r): array { return array_filter((array)$r,fn($key)=>!in_array($key,['active_clearing_reference','active_execution_reference','active_reference'],true),ARRAY_FILTER_USE_KEY); }
     private function journalSnapshot(object $j): array { return ['header'=>(array)$j,'lines'=>DB::table('accounting_journal_lines')->where('journal_id',$j->id)->orderBy('line_number')->lockForUpdate()->get()->map(fn($r)=>(array)$r)->all()]; }

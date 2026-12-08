@@ -14,7 +14,7 @@ class SalesLedgerFixture
     public int $entity; public int $period; public int $policy; public int $tax; public int $deal; public int $invoiceRef; public int $schedule;
     public array $accounts; public array $enrollInput;
 
-    public function __construct(array $policyRules = [])
+    public function __construct(array $policyRules = [], string $commissionRate = '5', string $entityCode = 'SYNTH_SALES')
     {
         if (!app()->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1'
             || !empty(config('database.connections.mysql.url'))) { throw new \RuntimeException('Synthetic sales fixtures require an isolated testing connection.'); }
@@ -27,7 +27,7 @@ class SalesLedgerFixture
         $this->maker = User::factory()->create(['name' => 'Synthetic Sales Maker', 'role' => 'super_admin', 'status' => 'active']);
         $this->reviewer = User::factory()->create(['name' => 'Synthetic Sales Reviewer', 'role' => 'super_admin', 'status' => 'active']);
         $l = app(AccountingLedger::class); $g = app(AccountingGovernance::class); $c = app(CrmService::class);
-        $this->entity = $l->createEntity(['code' => 'SYNTH_SALES', 'name' => 'Synthetic sales ledger', 'finance_owner_id' => $this->reviewer->id], $this->maker);
+        $this->entity = $l->createEntity(['code' => $entityCode, 'name' => 'Synthetic sales ledger', 'finance_owner_id' => $this->reviewer->id], $this->maker);
         $l->installChart($this->entity, $this->maker);
         $this->accounts = DB::table('accounting_accounts')->where('entity_id', $this->entity)->pluck('id', 'code')->all();
         $this->period = $l->configure($this->entity, 'periods', ['name' => 'Synthetic 2026 period', 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], $this->maker);
@@ -38,15 +38,15 @@ class SalesLedgerFixture
             'input_recoverable' => false, 'effective_from' => '2026-01-01', 'change_reason' => 'Synthetic approved test tax setting'], $this->maker);
         $g->approve($this->entity, $this->tax, 'tax', $this->reviewer);
         DB::table('accounting_entities')->where('id', $this->entity)->update(['cutover_date' => '2026-12-08', 'cutover_approved_at' => now()]);
-        $client = $c->save('clients', ['name' => 'Synthetic sales customer', 'contact_person' => 'Synthetic contact', 'email' => 'sales@example.test', 'type' => 'exhibitor', 'status' => 'active'], $this->maker);
+        $client = $c->save('clients', ['name' => $entityCode === 'SYNTH_SALES' ? 'Synthetic sales customer' : 'Synthetic historical customer', 'contact_person' => 'Synthetic contact', 'email' => 'sales@example.test', 'type' => 'exhibitor', 'status' => 'active'], $this->maker);
         $event = $c->save('exhibitions', ['name' => 'Synthetic sales event', 'start_date' => '2027-01-01', 'end_date' => '2027-01-03', 'location' => 'Synthetic venue', 'currency' => 'EGP', 'status' => 'planning'], $this->maker);
         $booth = $c->save('booths', ['name' => 'Synthetic sales booth', 'exhibition_id' => $event['id'], 'size_sqm' => '20', 'price' => '10000', 'currency' => 'EGP'], $this->maker);
-        $deal = $c->save('deals', ['name' => 'Synthetic sales deal', 'client_id' => $client['id'], 'exhibition_id' => $event['id'], 'booth_id' => $booth['id'],
+        $deal = $c->save('deals', ['name' => $entityCode === 'SYNTH_SALES' ? 'Synthetic sales deal' : 'Synthetic historical customer deal', 'client_id' => $client['id'], 'exhibition_id' => $event['id'], 'booth_id' => $booth['id'],
             'salesperson_id' => $this->maker->id, 'type' => 'booth', 'currency' => 'EGP', 'base_price' => '10000', 'discount_percentage' => '10',
-            'tax_percentage' => '14', 'amount' => '10260', 'commission_percentage' => '5', 'status' => 'closed_won'], $this->maker);
+            'tax_percentage' => '14', 'amount' => '10260', 'commission_percentage' => $commissionRate, 'status' => 'closed_won'], $this->maker);
         $this->deal = $deal['id'];
-        $this->invoiceRef = $c->save('invoices', ['name' => 'Synthetic internal invoice reference', 'deal_id' => $this->deal, 'due_date' => '2027-01-01'], $this->maker)['id'];
-        $this->schedule = $c->save('payment_schedules', ['name' => 'Synthetic installment', 'deal_id' => $this->deal, 'amount' => '10260', 'due_date' => '2027-01-01'], $this->maker)['id'];
+        $this->invoiceRef = $c->save('invoices', ['name' => $entityCode === 'SYNTH_SALES' ? 'Synthetic internal invoice reference' : 'Synthetic historical customer invoice', 'deal_id' => $this->deal, 'due_date' => '2027-01-01'], $this->maker)['id'];
+        $this->schedule = $c->save('payment_schedules', ['name' => $entityCode === 'SYNTH_SALES' ? 'Synthetic installment' : 'Synthetic historical customer installment', 'deal_id' => $this->deal, 'amount' => '10260', 'due_date' => '2027-01-01'], $this->maker)['id'];
         $this->enrollInput = ['command_key' => (string) Str::uuid(), 'deal_id' => $this->deal, 'starts_on' => '2026-12-08',
             'opening_reference' => 'Synthetic verified zero opening and no historical receipt import', 'reason' => 'Synthetic reviewed invoice tax point and source mappings',
             'receivable_account_id' => $this->accounts['1100'], 'liability_account_id' => $this->accounts['2300'],

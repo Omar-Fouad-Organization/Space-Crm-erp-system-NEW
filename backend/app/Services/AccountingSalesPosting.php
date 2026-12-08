@@ -87,7 +87,7 @@ class AccountingSalesPosting
         $r = $this->row('enrollments', $entity, $id, $actor);
         abort_unless($r->status === 'approved', 422, 'An independently approved source enrollment is required.');
         abort_unless(hash_equals($r->contract_sha256, $this->digest($this->contract($d))), 409, 'Enrolled contract changed; reconcile the source before continuing.');
-        return $r;
+        app(AccountingCustomerOpening::class)->guard($r);return $r;
     }
 
     protected function dates(int $entity, array|object $v): void
@@ -154,6 +154,7 @@ class AccountingSalesPosting
                 $en = $this->enrollment($entity, $v['enrollment_id'], $actor); $this->dates($entity, $v);
                 abort_unless($v['accounting_date'] >= $en->starts_on, 422, 'The accounting date precedes enrollment.');
                 if ($kind === 'invoices') {
+                    abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'The original historical invoice is already represented; a new whole-contract invoice would duplicate it.');
                     $ref = DB::table('invoices')->where('deal_id', $en->deal_id)->where('id', $v['crm_invoice_id'])->lockForUpdate()->first();
                     abort_unless($ref, 422, 'Choose an existing invoice reference for this enrolled deal.');
                     $d = $this->deal($en->deal_id, $actor); $terms = CommissionMath::terms($d);
@@ -185,6 +186,7 @@ class AccountingSalesPosting
 
     protected function postedSource(string $kind, int $id): bool
     {
+        $historical=app(AccountingCustomerOpening::class)->journal($kind,$id);if($historical!==null)return DB::table('accounting_journals')->where('id',$historical)->where('status','posted')->when(DB::transactionLevel()>0,fn($q)=>$q->lockForUpdate())->exists();
         return DB::table('accounting_sales_events as e')->join('accounting_journals as j', 'j.id', '=', 'e.journal_id')
             ->where('e.kind', $kind)->where('e.source_id', $id)->where('j.status', 'posted')->exists();
     }
@@ -222,7 +224,7 @@ class AccountingSalesPosting
             $r = $this->row($kind, $entity, $id, $actor);
             abort_unless((int) $r->created_by !== (int) $actor->id, 422, 'A different authorized reviewer is required.');
             if ($r->status === self::FINAL[$kind]) {
-                return $kind === 'enrollments' ? $r->id : DB::table('accounting_sales_events')->where('kind', rtrim($kind, 's'))->where('source_id', $id)->value('journal_id');
+                return $kind === 'enrollments' ? $r->id : (DB::table('accounting_sales_events')->where('kind', rtrim($kind, 's'))->where('source_id', $id)->value('journal_id')??app(AccountingCustomerOpening::class)->journal(rtrim($kind,'s'),$id));
             }
             abort_unless($r->status === 'draft', 409);
             if ($kind === 'enrollments') {
@@ -234,6 +236,7 @@ class AccountingSalesPosting
             } else {
                 $en = $this->enrollment($entity, $r->enrollment_id, $actor); $this->dates($entity, $r);
                 if ($kind === 'invoices') {
+                    abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'The original historical invoice is already represented; a new whole-contract invoice would duplicate it.');
                     abort_unless($r->document_date <= now('Africa/Cairo')->toDateString(), 422, 'A future-dated draft cannot be issued before its document date.');
                     abort_if(DB::table('accounting_sales_invoices')->where('enrollment_id', $en->id)->where('status', 'issued')->lockForUpdate()->first(), 409, 'A whole-contract invoice has already been issued.');
                     $snapshot = json_decode($r->billing_snapshot, true, flags: JSON_THROW_ON_ERROR);
@@ -302,16 +305,20 @@ class AccountingSalesPosting
         app(AccountingLedger::class)->entity($entity, $actor); $this->deal($deal, $actor);
         if (!Schema::hasTable('accounting_sales_events')) { return ['enabled' => false]; }
         $en = $this->scoped(DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('deal_id', $deal), $actor)->orderByDesc('id')->get();
-        $result = ['enabled' => true, 'write_enabled' => $this->enabled(), 'gl_posting_enabled' => (bool) config('accounting.posting_enabled'), 'enrollments' => $en];
+        $historical=$en->contains(fn($r)=>app(AccountingCustomerOpening::class)->adoption($r->id)!==null);
+        $write=$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available());
+        $result = ['historical_customer'=>$historical,'enabled' => true, 'write_enabled' => $write, 'gl_posting_enabled' => (bool) config('accounting.posting_enabled'), 'enrollments' => $en];
         foreach (['invoices', 'clearings', 'allocations'] as $kind) {
             $result[$kind] = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity)->whereIn('enrollment_id', $en->pluck('id')), $actor)->orderByDesc('id')->get();
         }
         $events = DB::table('accounting_sales_events as e')->leftJoin('accounting_journals as j', 'j.id', '=', 'e.journal_id')
             ->whereIn('e.enrollment_id', $en->pluck('id'))->get(['e.*', 'j.status as journal_status']);
+        $events=$events->concat(app(AccountingCustomerOpening::class)->events($en->pluck('id')->all()));
         $allocations = DB::table('accounting_sales_allocations')->whereIn('enrollment_id', $en->pluck('id'))->where('status', 'approved')->get();
         foreach (['invoices' => 'invoice', 'clearings' => 'clearing', 'allocations' => 'allocation'] as $kind => $eventKind) {
             foreach ($result[$kind] as $r) {
                 $event = $events->first(fn ($e) => $e->kind === $eventKind && (int) $e->source_id === (int) $r->id);
+                $r->historical_opening=(bool)($event?->historical_opening??false);
                 $r->journal_id = $event?->journal_id;
                 $r->journal_status = $event?->journal_status;
                 if (in_array($kind, ['invoices', 'clearings'], true) && $r->journal_status === 'posted') {
@@ -333,6 +340,7 @@ class AccountingSalesPosting
         }
         $result += app(AccountingSalesAdjustments::class)->adjustmentOverview($entity, $en, $actor);
         $result += app(AccountingSourceAmendments::class)->overview($entity, $deal, $actor);
+        if(!$write){$result['adjustments_enabled']=false;$result['chargebacks_enabled']=false;$result['source_amendments_enabled']=false;}
         return $result + ['basis' => 'Issued accounting invoices are not ETA-submitted fiscal documents. Clearing is an independently reviewed manual attestation, not an automated bank confirmation.'];
     }
 
@@ -352,6 +360,8 @@ class AccountingSalesPosting
             $d = DB::table('deals')->where('id', $deal)->lockForUpdate()->first();
             $en = DB::table('accounting_sales_enrollments')->where('deal_id', $deal)->where('status', 'approved')->lockForUpdate()->first();
             if (!$en) { continue; }
+            app(AccountingCustomerOpening::class)->guard($en);$historical=app(AccountingCustomerOpening::class)->adoption($en->id);
+            if($historical){if($resource==='payments'&&!$old)abort_unless(isset($input['paid_date'])&&$input['paid_date']>=$en->starts_on,422,'New historical-stream receipts cannot be backdated before cutover.');if($resource==='deals')foreach(['commission_percentage','salesperson_id']as$field)if(array_key_exists($field,$input))abort_unless((string)$input[$field]===(string)$d->$field||($field==='commission_percentage'&&is_numeric($input[$field])&&\Brick\Math\BigDecimal::of((string)$input[$field])->isEqualTo((string)$d->$field)),422,'Historical commission attribution needs a separately reviewed continuity path.');}
             abort_unless($this->enabled(), 503, 'This enrolled financial source is frozen while its sales-posting dependency is unavailable.');
             abort_if($delete, 422, 'Enrolled financial sources are retained; use a reviewed source amendment.');
             if ($resource === 'deals') {

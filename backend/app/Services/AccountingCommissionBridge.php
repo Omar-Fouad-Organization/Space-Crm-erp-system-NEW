@@ -16,6 +16,7 @@ class AccountingCommissionBridge
 
     public function validateProfile(object $en, object $p): void
     {
+        abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'Historical commission lots require a separately reconciled continuity path.');
         abort_unless(app(CommissionLedger::class)->enabled(), 503, 'The existing commission ledger must be enabled.');
         $this->costPolicy($en->entity_id, $en->starts_on, $p->cost_treatment);
         abort_if(DB::table('accounting_sales_clearings')->where('enrollment_id', $en->id)->where('status', 'confirmed')->lockForUpdate()->first(), 422, 'Commission enrollment must precede the first confirmed clearing.');
