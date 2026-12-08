@@ -43,7 +43,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         $this->permission($actor,'view');app(AccountingLedger::class)->entity($entity,$actor);
         abort_unless($this->available(),503,'Historical customer opening preparation is disabled.');
         $v=Validator::make($line['customer_opening']??[],[
-            'basis'=>'required|in:unperformed_unremitted_vat_no_commission,unperformed_unremitted_vat_reconciled_commission','commission_account_id'=>'sometimes|required|integer','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
+            'basis'=>'required|in:unperformed_unremitted_vat_no_commission,unperformed_unremitted_vat_reconciled_commission','commission_account_id'=>'sometimes|required|integer','zero_commission_opening'=>'sometimes|required|array','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
             'tax_version_id'=>'required|integer','liability_account_id'=>'required|integer','bank_account_id'=>'required|integer','tax_account_id'=>'required|integer',
             'receipts'=>'present|array|max:100','receipts.*'=>'array:payment_id,cleared_on,clearing_reference,evidence_reference,allocated_amount',
             'receipts.*.payment_id'=>'required|integer','receipts.*.cleared_on'=>'required|date_format:Y-m-d','receipts.*.clearing_reference'=>'required|string|min:8|max:191',
@@ -57,7 +57,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         // A nonzero history needs its explicit original account in the SAME reviewed opening.
         if($v['basis']===AccountingJointOpening::BASIS){app(AccountingJointOpening::class)->guard();app(AccountingHistoricalCommissions::class)->permission($actor,'view');
             abort_unless(isset($v['commission_account_id'])&&DB::table('commission_accounts')->where('id',$v['commission_account_id'])->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Map this contract’s original commission account and attach its complete employee schedule.');
-        }else{abort_if(isset($v['commission_account_id']),422,'Commission linkage requires the explicit joint closing basis.');
+        }else{abort_if(isset($v['commission_account_id'])||isset($v['zero_commission_opening']),422,'Commission linkage requires the explicit joint closing basis.');
             abort_unless(CommissionMath::cents((string)$d->commission_percentage)===0,422,'Nonzero commission contracts require separately reconciled historical commission lots before adoption.');
             abort_if(DB::table('commissions')->where('deal_id',$d->id)->lockForUpdate()->first()||DB::table('commission_accounts')->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Existing commission history requires its own reviewed continuity path.');
         }

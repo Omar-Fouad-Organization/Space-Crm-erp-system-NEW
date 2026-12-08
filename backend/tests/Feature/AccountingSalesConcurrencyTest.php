@@ -50,6 +50,19 @@ class AccountingSalesConcurrencyTest extends TestCase
         $out=$this->race([$post,$pay]);$this->assertSame(['posted','approved'],$out);$this->assertSame(1,DB::table('accounting_joint_opening_links')->count());$this->assertSame(1,DB::table('accounting_historical_commission_effects')->count());$this->assertSame(5000,app(\App\Services\CommissionLedger::class)->balances($f->commissionAccount)['cash_paid_delta']);$this->assertSame(1,DB::table('accounting_outbox')->count());
     }
 
+    public function test_zero_balance_candidates_have_one_ownership_and_no_employee_opening_or_paid_cash_replay():void
+    {
+        $f=new \Tests\Support\ZeroCommissionOpeningFixture;$l=app(AccountingLedger::class);$journals=[];
+        foreach([1,2]as$i){$f->reviewInput['command_key']=(string)Str::uuid();$f->reviewInput['statement_reference']='Synthetic competing settled closing '.$i;$f->reviewInput['statement_sha256']=hash('sha256','Synthetic settled evidence '.$i);$f->openingInput['command_key']=(string)Str::uuid();$o=$f->prepareOpening();$j=DB::table('accounting_opening_postings')->find($o)->journal_id;$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);$journals[]=$j;}
+        $out=$this->race(array_map(fn($j)=>['action'=>'post','entity'=>$f->entity,'source'=>$j,'actor'=>$f->maker->id],$journals));sort($out);$this->assertSame(['blocked','posted'],$out);foreach(['accounting_joint_opening_links','accounting_historical_commission_profiles','accounting_customer_opening_adoptions','accounting_sales_invoices','accounting_sales_clearings','accounting_outbox']as$t)$this->assertSame(1,DB::table($t)->count(),$t);$this->assertSame(0,DB::table('accounting_historical_commission_entries')->count());$this->assertSame(0,DB::table('accounting_historical_commission_effects')->count());
+        $winner=DB::table('accounting_journals')->where('status','posted')->firstOrFail();$command=['action'=>'post','entity'=>$f->entity,'source'=>$winner->id,'actor'=>$f->maker->id];$this->assertSame(['posted','posted'],$this->race([$command,$command]));$this->assertSame(15000,app(\App\Services\CommissionLedger::class)->balances($f->commissionAccount)['cash_paid_delta']);$this->assertSame(1,DB::table('accounting_outbox')->count());
+    }
+    public function test_preexisting_receipt_transaction_sees_zero_opening_ownership_and_does_not_earn_pending_cash():void
+    {
+        $f=new \Tests\Support\ZeroCommissionOpeningFixture;$o=$f->prepareOpening();$j=DB::table('accounting_opening_postings')->find($o)->journal_id;$l=app(AccountingLedger::class);$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);
+        $post=['action'=>'post','entity'=>$f->entity,'source'=>$j,'actor'=>$f->maker->id];$receipt=['action'=>'joint_new_receipt','actor'=>$f->maker->id,'delay_us'=>500000,'payload'=>['name'=>'Synthetic pending receipt racing settled cutover','payment_schedule_id'=>$f->schedule,'amount'=>'6840','paid_date'=>'2026-12-08','method'=>'bank_transfer']];$this->assertSame(['posted','recorded'],$this->race([$post,$receipt]));$this->assertSame(2,DB::table('payments')->count());$this->assertSame(1,DB::table('accounting_joint_opening_links')->count());$this->assertSame(0,DB::table('accounting_historical_commission_effects')->count());$this->assertSame(0,DB::table('accounting_historical_commission_entries')->count());$ledger=app(\App\Services\CommissionLedger::class);$this->assertSame(15000,$ledger->balances($f->commissionAccount)['earned_delta']);$this->assertSame(15000,$ledger->balances($f->commissionAccount)['cash_paid_delta']);$this->assertSame(342000,$ledger->cash($f->deal)['gross']);
+    }
+
     private function race(array $commands): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);

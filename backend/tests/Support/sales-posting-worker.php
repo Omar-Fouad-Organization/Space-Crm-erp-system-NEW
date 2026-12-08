@@ -17,7 +17,9 @@ stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Worker not released.'); }
 try {
     if(isset($input['delay_us']))usleep(min(1000000,max(0,(int)$input['delay_us'])));
-    if ($input['action']==='commission_new_payout') {
+    if ($input['action']==='joint_new_receipt') {
+        app(\App\Services\CrmService::class)->save('payments',$input['payload'],$actor);$result='recorded';
+    } elseif ($input['action']==='commission_new_payout') {
         $service=app(\App\Services\CommissionOperations::class);$r=$service->request($input['payload'],\App\Models\User::findOrFail($input['requester']));$service->review($r['id'],['decision'=>'approved','review_note'=>'Synthetic independently reviewed payout racing cutover'],$actor);$result='approved';
     } elseif ($input['action']==='commission_review') {
         app(\App\Services\CommissionOperations::class)->review($input['source'],['decision'=>'approved','review_note'=>'Synthetic concurrent independent bank payout verification'],$actor);$result='approved';

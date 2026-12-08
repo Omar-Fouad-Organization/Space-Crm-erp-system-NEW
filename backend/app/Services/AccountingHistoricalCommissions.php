@@ -90,12 +90,22 @@ class AccountingHistoricalCommissions
     {
         $plans=[];$covered=[];
         foreach($lines as$i=>$line)if(isset($line['commission_opening'])){$p=$this->schedule($entity,$line,$date,$actor);$p['anchor_line']=$i+1;abort_if(isset($plans[$p['account']['id']]),422,'One reconciliation schedule per commission account.');$plans[$p['account']['id']]=$p;}
+        // A settled account has provenance, not a fabricated zero employee GL row.
+        // Anchor that evidence to its original joint customer AR schedule only.
+        foreach($lines as$i=>$line)if(isset($line['customer_opening']['zero_commission_opening'])){
+            $customer=$line['customer_opening'];abort_unless(($customer['basis']??null)===AccountingJointOpening::BASIS,422,'Zero employee balances require the explicit joint customer basis.');app(AccountingJointOpening::class)->guard();
+            $p=$this->schedule($entity,['commission_opening'=>$customer['zero_commission_opening']],$date,$actor);
+            abort_unless((int)$p['account']['id']===(int)($customer['commission_account_id']??0)&&(int)$p['deal']['id']===(int)($line['deal_id']??0)&&(int)$p['deal']['client_id']===(int)($line['client_id']??0),422,'The zero schedule must belong to this original customer/deal/account.');
+            abort_if(isset($plans[$p['account']['id']]),422,'One reconciliation schedule per commission account.');
+            foreach($p['lots']as$lot)abort_unless($lot['state']['outstanding']===0&&$lot['state']['clawback']===0,422,'Every original employee lot must separately have zero payable and zero recoverable cash; netting is forbidden.');
+            $p['zero_balance']=true;$p['anchor_line']=$i+1;$plans[$p['account']['id']]=$p;
+        }
         if(!$plans){abort_if(collect($lines)->contains(fn($line)=>isset($line['commission_account_id'])),422,'Attach the existing commission reconciliation schedule.');return [];}
         // Never net different employees or net a recoverable lot against another payable lot.
         foreach($plans as&$p){$p['control_lines']=[];foreach($p['balances']as$employee=>$b)foreach(['payable','recovery']as$kind){$amount=$b[$kind.'_minor'];if(!$amount)continue;$matches=[];
             foreach($lines as$i=>$line)if((int)($line['commission_account_id']??0)===(int)$p['account']['id']&&(int)($line['employee_id']??0)===(int)$employee&&(int)$line['account_id']===(int)$p['maps'][$kind]['id']&&AccountingLedger::minor($line[$kind==='payable'?'credit':'debit'])===$amount&&AccountingLedger::minor($line[$kind==='payable'?'debit':'credit'])===0)$matches[]=$i+1;
             abort_unless(count($matches)===1&&!isset($covered[$matches[0]]),422,'Match separate exact payable and recoverable opening lines for every original employee/account.');$covered[$matches[0]]=true;$p['control_lines'][]=['line_number'=>$matches[0],'employee_id'=>(int)$employee];
-        }abort_unless(count($p['control_lines'])>0&&in_array($p['anchor_line'],array_column($p['control_lines'],'line_number'),true),422,'Attach the schedule to an exact positive original employee payable or recovery line.');}unset($p);
+        }if(!empty($p['zero_balance']))abort_unless(count($p['control_lines'])===0,422,'A settled employee schedule cannot create opening employee control entries.');else abort_unless(count($p['control_lines'])>0&&in_array($p['anchor_line'],array_column($p['control_lines'],'line_number'),true),422,'Attach the schedule to an exact positive original employee payable or recovery line.');}unset($p);
         foreach($lines as$i=>$line)if(isset($line['commission_account_id'])||DB::table('accounting_accounts')->where('entity_id',$entity)->where('id',$line['account_id'])->value('control_ledger')==='employee')abort_unless(isset($covered[$i+1]),422,'Every commission association must be an exact existing employee control line.');
         return array_values($plans);
     }

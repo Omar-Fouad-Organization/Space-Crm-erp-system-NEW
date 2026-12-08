@@ -5,8 +5,8 @@ use Illuminate\Support\Facades\DB;
 
 class JointOpeningFixture extends HistoricalCommissionFixture
 {
- public function __construct(string $entityCode='SYNTH_SALES',string $allocated='3420'){
-    parent::__construct(false,$entityCode,$entityCode==='SYNTH_SALES'?null:'Synthetic joint historical');
+ public function __construct(string $entityCode='SYNTH_SALES',string $allocated='3420',?string $fixtureLabel=null){
+    parent::__construct(false,$entityCode,$fixtureLabel??($entityCode==='SYNTH_SALES'?null:'Synthetic joint historical'));
     config(['accounting.joint_opening_enabled'=>true,'accounting.customer_opening_enabled'=>true,'accounting.sales_adjustments_enabled'=>true,'accounting.chargebacks_enabled'=>true,'accounting.source_amendments_enabled'=>true]);
     $client=DB::table('deals')->find($this->deal)->client_id;$employee=$this->reviewInput['lines'][0];
     $this->reviewInput['statement_reference']='Synthetic original customer and employee joint closing statement';$this->reviewInput['statement_sha256']=hash('sha256','synthetic joint closing');
