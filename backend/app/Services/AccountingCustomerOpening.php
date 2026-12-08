@@ -24,7 +24,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
     }
     public function guard(object $en):void
     {
-        if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
+        if(app(AccountingJointOpening::class)->enrollment($en->id))app(AccountingJointOpening::class)->guard();if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
     }
     public function journal(string $kind,int $source):?int
     {
@@ -43,7 +43,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         $this->permission($actor,'view');app(AccountingLedger::class)->entity($entity,$actor);
         abort_unless($this->available(),503,'Historical customer opening preparation is disabled.');
         $v=Validator::make($line['customer_opening']??[],[
-            'basis'=>'required|in:unperformed_unremitted_vat_no_commission','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
+            'basis'=>'required|in:unperformed_unremitted_vat_no_commission,unperformed_unremitted_vat_reconciled_commission','commission_account_id'=>'sometimes|required|integer','crm_invoice_id'=>'required|integer','invoice_number'=>'required|string|min:3|max:100','invoice_date'=>'required|date_format:Y-m-d',
             'tax_version_id'=>'required|integer','liability_account_id'=>'required|integer','bank_account_id'=>'required|integer','tax_account_id'=>'required|integer',
             'receipts'=>'present|array|max:100','receipts.*'=>'array:payment_id,cleared_on,clearing_reference,evidence_reference,allocated_amount',
             'receipts.*.payment_id'=>'required|integer','receipts.*.cleared_on'=>'required|date_format:Y-m-d','receipts.*.clearing_reference'=>'required|string|min:8|max:191',
@@ -54,9 +54,13 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         $client=app(RecordAccess::class)->query('clients',$actor)->where('id',$d->client_id)->lockForUpdate()->first();abort_unless($client,404);
         abort_unless((int)($line['client_id']??0)===(int)$d->client_id&&$d->status==='closed_won'&&$d->currency==='EGP',422,'Map an existing in-scope won EGP deal and its original client.');
         abort_unless($v['invoice_date']<$boundary,422,'The original invoice must precede the cutover.');
-        // No imported commission lots are inferred from a closing TB or receipt list.
-        abort_unless(CommissionMath::cents((string)$d->commission_percentage)===0,422,'Nonzero commission contracts require separately reconciled historical commission lots before adoption.');
-        abort_if(DB::table('commissions')->where('deal_id',$d->id)->lockForUpdate()->first()||DB::table('commission_accounts')->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Existing commission history requires its own reviewed continuity path.');
+        // A nonzero history needs its explicit original account in the SAME reviewed opening.
+        if($v['basis']===AccountingJointOpening::BASIS){app(AccountingJointOpening::class)->guard();app(AccountingHistoricalCommissions::class)->permission($actor,'view');
+            abort_unless(isset($v['commission_account_id'])&&DB::table('commission_accounts')->where('id',$v['commission_account_id'])->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Map this contract’s original commission account and attach its complete employee schedule.');
+        }else{abort_if(isset($v['commission_account_id']),422,'Commission linkage requires the explicit joint closing basis.');
+            abort_unless(CommissionMath::cents((string)$d->commission_percentage)===0,422,'Nonzero commission contracts require separately reconciled historical commission lots before adoption.');
+            abort_if(DB::table('commissions')->where('deal_id',$d->id)->lockForUpdate()->first()||DB::table('commission_accounts')->where('deal_id',$d->id)->lockForUpdate()->first(),422,'Existing commission history requires its own reviewed continuity path.');
+        }
         abort_if(DB::table('accounting_sales_enrollments')->where('deal_id',$d->id)->lockForUpdate()->first(),409,'A source enrollment already exists; never import this contract again.');
         abort_if(DB::table('workflow_requests')->where('deal_id',$d->id)->whereIn('status',['pending','approved'])->lockForUpdate()->first(),422,'Historical financial adjustments require a reconciled exception schedule.');
         $maps=['receivable_account_id'=>(int)$line['account_id'],...array_intersect_key($v,array_flip(['liability_account_id','bank_account_id','tax_account_id']))];
@@ -93,7 +97,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
         }unset($p);
         foreach($lines as$i=>$line){$control=DB::table('accounting_accounts')->where('entity_id',$entity)->where('id',$line['account_id'])->value('control_ledger');if($control==='customer')abort_unless(in_array($i+1,$customerRows,true),422,'Every customer control line requires an authoritative opening schedule.');}
         foreach($expectedTax as$account=>$amount){$sum=0;foreach($lines as$line)if((int)$line['account_id']===(int)$account)$sum+=AccountingLedger::minor($line['credit'])-AccountingLedger::minor($line['debit']);abort_unless($sum===$amount,422,'Reconcile the full unremitted original invoice VAT to the closing tax balance. Previously remitted tax/recognized revenue need a different reviewed basis.');}
-        return $plans;
+        app(AccountingJointOpening::class)->validatePlans($entity,$plans,$lines,$boundary,$actor);return $plans;
     }
     public function record(object $j,object $root,array $plans,object $lines,int $reviewer):void
     {

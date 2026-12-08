@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 if (!app()->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1' || !empty(config('database.connections.mysql.url'))
     || DB::selectOne('SELECT DATABASE() AS n')->n !== 'space_crm_test') { throw new RuntimeException('Disposable loopback database required.'); }
-config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true, 'accounting.sales_adjustments_enabled' => true,'accounting.fx_enabled'=>true,'accounting.source_amendments_enabled'=>true,'accounting.chargebacks_enabled'=>true,'accounting.cutover_review_enabled'=>true,'accounting.historical_opening_enabled'=>true,'accounting.customer_opening_enabled'=>true,'accounting.historical_commissions_enabled'=>true,'commission_ledger.enabled'=>true,'commission_ledger.payouts_enabled'=>true]);
+config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounting.posting_enabled' => true, 'accounting.sales_posting_enabled' => true, 'accounting.sales_adjustments_enabled' => true,'accounting.fx_enabled'=>true,'accounting.source_amendments_enabled'=>true,'accounting.chargebacks_enabled'=>true,'accounting.cutover_review_enabled'=>true,'accounting.historical_opening_enabled'=>true,'accounting.customer_opening_enabled'=>true,'accounting.joint_opening_enabled'=>true,'accounting.historical_commissions_enabled'=>true,'commission_ledger.enabled'=>true,'commission_ledger.payouts_enabled'=>true]);
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
@@ -16,7 +16,10 @@ $barrier = stream_socket_client($input['barrier'], $errno, $message, 15); if (!$
 stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index']."\n");
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Worker not released.'); }
 try {
-    if ($input['action']==='commission_review') {
+    if(isset($input['delay_us']))usleep(min(1000000,max(0,(int)$input['delay_us'])));
+    if ($input['action']==='commission_new_payout') {
+        $service=app(\App\Services\CommissionOperations::class);$r=$service->request($input['payload'],\App\Models\User::findOrFail($input['requester']));$service->review($r['id'],['decision'=>'approved','review_note'=>'Synthetic independently reviewed payout racing cutover'],$actor);$result='approved';
+    } elseif ($input['action']==='commission_review') {
         app(\App\Services\CommissionOperations::class)->review($input['source'],['decision'=>'approved','review_note'=>'Synthetic concurrent independent bank payout verification'],$actor);$result='approved';
     } elseif ($input['action']==='commission_booking') {
         app(\App\Services\AccountingHistoricalCommissions::class)->prepare($input['entity'],$input['payload'],$actor);$result='prepared';

@@ -124,6 +124,7 @@ class AccountingOpeningPosting
         DB::table('accounting_opening_postings')->where('id',$o->id)->update(['status'=>'posting']);
         if(!empty($plan['customers']))app(AccountingCustomerOpening::class)->record($j,$o,$plan['customers'],$lines,$e->finance_owner_id);
         if(!empty($plan['commissions']))app(AccountingHistoricalCommissions::class)->record($j,$o,$plan['commissions'],$lines);
+        app(AccountingJointOpening::class)->record($j,$o,$plan['customers']??[]);
         foreach($plan['fx'] as $fx)app(AccountingFx::class)->recordOpening($j,$fx,$lines[$fx['line_number']-1]->id,$o->created_by,$e->finance_owner_id);
         DB::table('accounting_entities')->where('id',$j->entity_id)->update(['cutover_date'=>$r->cutover_date,'cutover_approved_at'=>now(),'updated_at'=>now()]);
         return DB::table('accounting_entities')->find($j->entity_id);

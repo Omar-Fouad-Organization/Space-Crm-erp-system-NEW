@@ -78,7 +78,7 @@ class CommissionStatement
         return ['id' => $account->id, 'commission_id' => $account->commission_id, 'deal_id' => $deal->id, 'deal' => $deal->name,
             'client' => DB::table('clients')->where('id', $deal->client_id)->value('name'), 'exhibition_id' => $deal->exhibition_id,
             'salesperson_id' => $employee ?? $version->salesperson_id, 'salesperson' => DB::table('users')->where('id', $employee ?? $version->salesperson_id)->value('name'),
-            'currency' => $account->currency, 'status' => $account->status, 'recognition_mode' => $account->recognition_mode, 'gl_reconciled' => (bool) app(AccountingHistoricalCommissions::class)->profile($account->id), 'gl_write_enabled' => app(AccountingHistoricalCommissions::class)->enabled(),
+            'currency' => $account->currency, 'status' => $account->status, 'recognition_mode' => $account->recognition_mode, 'gl_reconciled' => (bool) app(AccountingHistoricalCommissions::class)->profile($account->id), 'gl_write_enabled' => app(AccountingHistoricalCommissions::class)->enabled()&&(!app(AccountingJointOpening::class)->link($account->id)||app(AccountingJointOpening::class)->enabled()),
             // Future compensation terms of another employee are not part of an own-only statement.
             'rate' => !$employee || $version->salesperson_id === $employee ? $version->rate : null,
             'basis_rule' => $version->basis_rule, 'policy_version' => $account->current_version,

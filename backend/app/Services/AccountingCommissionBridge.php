@@ -70,6 +70,7 @@ class AccountingCommissionBridge
 
     public function sourcePosted(object $event, object $actor): void
     {
+        app(AccountingJointOpening::class)->sourcePosted($event,$actor);
         if (!Schema::hasTable('accounting_sales_commission_profiles')) { return; }
         $p = DB::table('accounting_sales_commission_profiles')->where('enrollment_id', $event->enrollment_id)->where('status', 'approved')->lockForUpdate()->first();
         if (!$p) { return; }

@@ -306,7 +306,7 @@ class AccountingSalesPosting
         if (!Schema::hasTable('accounting_sales_events')) { return ['enabled' => false]; }
         $en = $this->scoped(DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('deal_id', $deal), $actor)->orderByDesc('id')->get();
         $historical=$en->contains(fn($r)=>app(AccountingCustomerOpening::class)->adoption($r->id)!==null);
-        $write=$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available());
+        $joint=$en->contains(fn($r)=>app(AccountingJointOpening::class)->enrollment($r->id)!==null);$write=$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available())&&(!$joint||app(AccountingJointOpening::class)->enabled());
         $result = ['historical_customer'=>$historical,'enabled' => true, 'write_enabled' => $write, 'gl_posting_enabled' => (bool) config('accounting.posting_enabled'), 'enrollments' => $en];
         foreach (['invoices', 'clearings', 'allocations'] as $kind) {
             $result[$kind] = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity)->whereIn('enrollment_id', $en->pluck('id')), $actor)->orderByDesc('id')->get();

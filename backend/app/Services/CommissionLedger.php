@@ -59,6 +59,7 @@ class CommissionLedger
     public function cash(int $deal): array
     {
         $a = $this->account($deal);
+        if($a&&($joint=app(AccountingJointOpening::class)->link($a->id)))return app(AccountingJointOpening::class)->cash($joint);
         if ($a && $a->recognition_mode === 'cleared_sales') { return app(AccountingCommissionBridge::class)->cash($a->id); }
         $ids = DB::table('payment_schedules')->where('deal_id', $deal)->pluck('id');
         $sum = fn ($q) => $q->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get(['amount'])
@@ -205,7 +206,7 @@ class CommissionLedger
         $dealId = DB::table('payment_schedules')->where('id', $payment->payment_schedule_id)->value('deal_id');
         DB::table('deals')->where('id', $dealId)->lockForUpdate()->firstOrFail();
         $account = $this->account((int) $dealId, true);
-        if (!$account || $account->recognition_mode === 'cleared_sales' || $account->status !== 'active' || $payment->id <= $account->cutover_payment_id
+        if (!$account || app(AccountingJointOpening::class)->link($account->id) || $account->recognition_mode === 'cleared_sales' || $account->status !== 'active' || $payment->id <= $account->cutover_payment_id
             || DB::table('commission_ledger_entries')->where('event_key', 'receipt:'.$payment->id)->lockForUpdate()->first()) {
             return;
         }
