@@ -122,12 +122,14 @@ class CommissionOperations
             $referenceKey = in_array($v['kind'], ['payout', 'recovery'], true)
                 ? hash('sha256', $currency.'|'.$v['method'].'|'.mb_strtoupper(trim($v['reference']), 'UTF-8')) : null;
             abort_if($referenceKey && DB::table('commission_actions')->where('reference_key', $referenceKey)->exists(), 409, 'This settlement reference already belongs to a financial command.');
+            if($referenceKey)app(AccountingPayroll::class)->guardNativeReference($currency,$v['reference'],$v['method']);
             DB::table('commission_actions')->insert(['id' => $id, 'deal_id' => $dealId, 'account_id' => $account?->id,
                 'target_account_id' => $v['target_account_id'] ?? null, 'salesperson_id' => $v['salesperson_id'],
                 'kind' => $v['kind'], 'amount' => isset($v['amount']) ? CommissionMath::money(CommissionMath::cents((string) $v['amount'])) : null,
                 'currency' => $currency, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'reason' => $v['reason'],
                 'idempotency_key' => $v['idempotency_key'], 'request_sha256' => $hash, 'reference_key' => $referenceKey,
                 'requested_by' => $user->id, 'created_at' => now()]);
+            if($referenceKey)app(AccountingPayroll::class)->claimNative($id,$referenceKey,$currency,$v['method']);
             app(CrmService::class)->audit('commissions', $account?->commission_id ?? $v['commission_id'], 'ledger_requested', $user->id, null, ['command' => $id, 'kind' => $v['kind']]);
             return $this->present(DB::table('commission_actions')->find($id));
         }, 3);

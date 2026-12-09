@@ -47,7 +47,7 @@ class AccountingPurchases
             $plan['supplier']=$d;return $plan;
         }
         if($kind==='supplier_scope'){
-            $d=$this->validate($d,['party_id'=>'required|integer']);$p=DB::table('accounting_operating_parties')->where('entity_id',$entity)->where('id',$d['party_id'])->first();abort_unless($p,404);$this->o()->document($entity,$p->setup_id,$actor);
+            $d=$this->validate($d,['party_id'=>'required|integer']);$p=DB::table('accounting_operating_parties')->where('entity_id',$entity)->where('kind','supplier')->where('id',$d['party_id'])->first();abort_unless($p,404);$this->o()->document($entity,$p->setup_id,$actor);
             abort_if(DB::table('accounting_party_exhibitions')->where('party_id',$p->id)->where('exhibition_id',$v['exhibition_id'])->exists(),409,'The supplier already belongs to this exhibition scope.');return $plan+['party_id'=>$p->id];
         }
         if($kind==='request'){$d=$this->validate($d,['estimate'=>'required|string','description'=>'required|string|min:8|max:1000','budget_reference'=>'required|string|min:3|max:191','budget_id'=>'nullable|integer','budget_line_code'=>'nullable|string|max:30']);$plan['net_minor']=$this->money($d['estimate']);$plan['budget_reference']=$d['budget_reference'];$plan+=app(AccountingBudgets::class)->purchaseLink($entity,$v['exhibition_id'],$d,$actor)??[];return $plan;}

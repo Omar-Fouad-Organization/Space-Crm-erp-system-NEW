@@ -202,3 +202,13 @@ AccountingSalesConcurrencyTest adds independent competing supplier-settlement re
 
 
 Final budget coverage additionally verifies nonnegative additional forecasts, actual+open commitment+extra EAC, immutable estimate revisions and zero journal/outbox effects. Native independently approved forecast version also demonstrated actual100,000 + extra12,500 =112,500 with variance87,500; original version, full pre/post GL/outbox counters and original business rows unchanged. Screenshot review found real mobile dialog clipping despite a passing document-level overflow check; new dialogs now have explicit viewport width/min-width constraints. Actual dialog bounds are checked, not only body scroll width.
+
+
+## Payroll/commission integration acceptance — 9 December 2026
+
+AccountingPayrollTest uses guarded PayrollFixture, extending existing HistoricalCommissionFixture without operational seeds. Tests salary1,000 + earnings100 - reviewed withholding50 => net1,050, partial600/450 payments, excess rejection, original employees.salary and native commission balances unchanged, same employee month once, immutable claims, own compensation denial, default-off journal/source blocking, salary privacy in generic GL/options/history and employee own-record scoping. Cleared-sales and historical native commission effects are both exercised; unposted native commission GL cannot substitute payroll posting. Commission cash inclusion only references existing actual source and adds no cost/bank movement.
+
+Independent process tests in AccountingSalesConcurrencyTest race competing employee/month approvals, duplicate journal posts and native commission versus salary preparation using the same bank reference under stale transaction snapshots. Expected one approved salary month, one posting outbox, one transfer identity; the loser returns a safe conflict and leaves no partial source. Existing native payout/review/post replay is also rechecked. Actual final results and investigated failures are recorded in accounting-progress.md; no CI result is inferred from local tests.
+
+
+Final boundary checks cover a non-creator original beneficiary after employee-account reassignment, SQL employee retention before any salary-month claim, friendly API422 versus normal unenrolled HR204, employee-own-record roster/options/source denial, and supplier-sharing type separation. The unposted commission test explicitly uses its correct cash month to reach the missing-GL rejection rather than passing on an unrelated month mismatch. Already received original commission recovery100 remains separate from salary net1,050; no second salary deduction, commission event or bank movement is created.

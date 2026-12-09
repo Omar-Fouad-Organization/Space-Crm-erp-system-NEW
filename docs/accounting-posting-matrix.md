@@ -198,3 +198,17 @@ Shared 2,000,000 budget / 600,000 allocation leaves 1,400,000 unallocated and cr
 
 
 Reviewed additional line forecasts are nonposting planning values. Synthetic current actual100,000 + open commitment0 + additional forecast12,500 = EAC112,500, against allocated200,000 leaves variance87,500. Another isolated test includes all three components: actual50,000 + commitment100,000 + additional25,000 =175,000, variance25,000. The additional estimate must exclude costs already actual/committed; negative values are rejected rather than masking overruns.
+
+
+## Salary versus commission cash — 9 December 2026
+
+| Source | Debit | Credit | Existing authority |
+| --- | --- | --- | --- |
+| Employee mapping / salary contract approval | None | None | Reviewed sidecar, original HR salary unchanged |
+| Monthly salary run | Salary expense: base + explicit earnings | Salary payable: net; withholding liability: reviewed deductions | One entity/employee/month; no estimated/statutory rate invented |
+| Actual partial salary payment | Salary payable | Separately evidenced salary bank leg | Bounded original net, independent source and journal approval |
+| Existing commission payout/recovery included in statement | No payroll GL | No payroll GL | Original approved action, receipt lots and original posted GL only |
+
+Synthetic native cycle: salary base1,000 + earnings100 - withholding50 = net1,050, paid600 +450. Existing already posted commission payout100 is shown separately. Final salary cost1,100, salary payable0, withholding payable50; original commission cost150 and remaining commission payable50 unchanged. Initial original bank1,000 less original commission100 less salary1,050 gives-150 (zero-funding synthetic test context, not an operational liquidity statement).
+
+Permanent bank-transfer reference claims serialize native EGP bank commissions versus salary sources, including concurrent requests. Rejected commands retain reference evidence; no implicit retry under a new identity. Cash/card/cheque and other native currency behavior is preserved. Statement inclusion never establishes money movement or earns commission; only original independently reviewed actual cash and its GL can be included.

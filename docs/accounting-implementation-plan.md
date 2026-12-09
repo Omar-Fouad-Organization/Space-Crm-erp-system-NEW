@@ -113,3 +113,10 @@ Each checkpoint requires focused money/permissions/replay/concurrency tests, nat
 
 
 Initial explicit additional-cost estimates and budget server pagination/search are now implemented. Remaining planning work is full scenario and financing/cash-calendar forecasts plus current/superseded presentation. No planning value automatically posts.
+
+
+## Payroll checkpoint and follow-ups — 9 December 2026
+
+Current implemented scope: original employee mapping, explicit independently approved full-month EGP contracts and salary variables, salary accrual/payment, existing posted commission cash statement links, action/month/cash reference fences, salary confidentiality and native EN/AR views. Preserve existing Commissions request/review/GL workflow; payroll never substitutes an automatic second payout. HR/finance staff require deliberately granted salary and accounting access, not a role-only bypass; beneficiary approval requires an independent designated owner.
+
+Next payroll boundaries: append-only rejected/approved source correction and returned salary payment sources; reviewed effective statutory policy versions and approved proration/leave/termination inputs; employer contributions; private legal payslip PDF/email and actual bank batch/reconciliation; explicit combined-transfer allocation only if separately approved. Continue assets/treasury/reporting/closing gaps independently. No unapproved legal percentages or finance-office decisions are invented. Keep Draft PRs unmerged; do not deploy or activate from this checkpoint.

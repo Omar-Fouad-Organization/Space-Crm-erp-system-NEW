@@ -7,6 +7,7 @@ use Brick\Math\RoundingMode;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -499,6 +500,7 @@ class CrmService
                 app(AccountingSalesPosting::class)->guardLegacy($resource, $id, [], true);
                 $before=DB::table($resource)->where('id',$id)->lockForUpdate()->first();
                 abort_unless($before,404,'Record not found.');
+                if($resource==='employees'&&Schema::hasTable('accounting_operations')&&DB::table('accounting_operations')->where('domain','payroll')->whereRaw("CAST(JSON_UNQUOTE(JSON_EXTRACT(`input`,'$.employee_id')) AS UNSIGNED) = ?",[$id])->exists())$this->invalid('id','Retain this employee identity because payroll evidence references it.');
                 if(DB::table('reminders')->where('resource',$resource)->where('record_id',$id)->whereIn('status',['pending','failed'])->exists())$this->invalid('id','Cancel active reminders before deleting this record.');
                 if ($resource==='messages' && $before->created_by!==$user->id && !in_array($user->role,['super_admin','management'])) abort(403,'Only the author or an administrator can delete this message.');
                 if ($resource==='documents' && DB::table('attachments')->where('document_id',$id)->exists()) $this->invalid('id','Remove document attachments before deleting the document.');
@@ -507,6 +509,7 @@ class CrmService
                 $this->audit($resource,$id,'delete',$user->id,$before,null);
             });
         } catch (QueryException $e) {
+            if($resource==='employees'&&$e->getCode()==='45000'&&str_contains($e->getMessage(),'Retain the original employee identity referenced by payroll evidence'))$this->invalid('id','Retain this employee identity because payroll evidence references it.');
             if ($e->getCode()==='23000') $this->invalid('id','This record is used by related records. Remove those relationships first.');
             throw $e;
         }

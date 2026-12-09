@@ -8,11 +8,12 @@ use Illuminate\Support\Facades\{DB,Schema,Validator};
 class AccountingOperations
 {
     private function schemaReady():bool{foreach(['accounting_operations','accounting_operating_parties','accounting_party_exhibitions','accounting_operation_entries']as$t)if(!Schema::hasTable($t))return false;return true;}
-    public function enabled(?string $domain=null):bool{return config('accounting.operations_enabled')&&app(AccountingLedger::class)->ready()&&$this->schemaReady()&&($domain!=='budgets'||config('accounting.budgets_enabled'));}
-    private function planner(string $domain):object{return match($domain){'purchases'=>app(AccountingPurchases::class),'budgets'=>app(AccountingBudgets::class),default=>abort(422)};}
+    public function enabled(?string $domain=null):bool{return config('accounting.operations_enabled')&&app(AccountingLedger::class)->ready()&&$this->schemaReady()&&($domain!=='budgets'||config('accounting.budgets_enabled'))&&($domain!=='payroll'||app(AccountingPayroll::class)->ready());}
+    private function planner(string $domain):object{return match($domain){'purchases'=>app(AccountingPurchases::class),'budgets'=>app(AccountingBudgets::class),'payroll'=>app(AccountingPayroll::class),default=>abort(422)};}
     public function permission(object $actor,string $domain,string $action):void
     {
-        abort_unless(in_array($domain,['purchases','budgets'],true),422);
+        abort_unless(in_array($domain,['purchases','budgets','payroll'],true),422);
+        if($domain==='payroll')foreach(['employees.view','employees.salary.view','commissions.view_all']as$p)app(PermissionPolicy::class)->authorize($p,$actor);
         foreach(['accounting.view','financial.fields.view','accounting.'.$domain.'_view','accounting.'.$domain.'_'.$action]as$p)app(PermissionPolicy::class)->authorize($p,$actor);
     }
     public function scope($query,object $actor)
@@ -22,6 +23,7 @@ class AccountingOperations
             elseif(!app(PermissionPolicy::class)->allows('accounting.organization',$actor))$query->whereNotNull('exhibition_id');
             if(($actor->record_scope??'own')!=='all'&&!app(PermissionPolicy::class)->allows('accounting.view_all',$actor))$query->whereIn('created_by',app(PermissionPolicy::class)->owners($actor));
         }
+        if($actor->role!=='super_admin')$query->where(fn($q)=>$q->where('domain','<>','payroll')->orWhereIn(DB::raw("CAST(JSON_UNQUOTE(JSON_EXTRACT(`input`,'$.employee_id')) AS UNSIGNED)"),app(RecordAccess::class)->query('employees',$actor)->select('id')));
         return $query;
     }
     public function document(int $entity,int $id,object $actor,bool $approved=true):object
@@ -66,7 +68,7 @@ class AccountingOperations
             $this->dates($entity,$v);$plan=$this->planner($domain)->plan($entity,$kind,$v,$actor);
             if(isset($v['replaces_id'])){$old=$this->document($entity,$v['replaces_id'],$actor,false);abort_unless(in_array($old->status,['rejected','voided'],true)&&$old->domain===$domain&&$old->kind===$kind&&$old->exhibition_id===$v['exhibition_id']&&$old->party_id===($plan['party_id']??null),422,'Replace only the same retained rejected/voided source and counterparty.');}
             $id=DB::table('accounting_operations')->insertGetId(['entity_id'=>$entity,'domain'=>$domain,'kind'=>$kind,'replaces_id'=>$v['replaces_id']??null,'party_id'=>$plan['party_id']??null,'exhibition_id'=>$v['exhibition_id'],'reference'=>$v['reference'],'period_id'=>$v['period_id'],'policy_id'=>$v['policy_id'],'document_date'=>$v['document_date'],'accounting_date'=>$v['accounting_date'],'reason'=>$v['reason'],'evidence_reference'=>$v['evidence_reference'],'input'=>json_encode($v['data']),'plan'=>json_encode($plan),'plan_sha256'=>AccountingSalesPosting::fingerprint($plan),'command_key'=>$v['command_key'],'request_sha256'=>$hash,'created_by'=>$actor->id,'created_at'=>now()]);
-            $this->audit($entity,$actor,'operations.prepared',$id,['domain'=>$domain,'kind'=>$kind]);return $id;
+            if($domain==='payroll')app(AccountingPayroll::class)->prepared($id);$this->audit($entity,$actor,'operations.prepared',$id,['domain'=>$domain,'kind'=>$kind]);return $id;
         },3);
     }
     private function payload(object $r):array
@@ -78,7 +80,7 @@ class AccountingOperations
         abort_if(array_diff(array_keys($input),['decision','review_note']),422);$v=Validator::make($input,['decision'=>'required|in:approved,rejected','review_note'=>'required|string|min:8|max:1500'])->validate();
         DB::transaction(function()use($entity,$id,$v,$actor){
             $e=DB::table('accounting_entities')->where('id',$entity)->lockForUpdate()->firstOrFail();app(AccountingLedger::class)->entity($entity,$actor,'approve');
-            abort_unless($this->enabled(),503);$r=$this->document($entity,$id,$actor,false);abort_unless($this->enabled($r->domain),503);$this->permission($actor,$r->domain,'approve');
+            abort_unless($this->enabled(),503);$r=$this->document($entity,$id,$actor,false);abort_unless($this->enabled($r->domain),503);$this->permission($actor,$r->domain,'approve');if($r->domain==='payroll')app(AccountingPayroll::class)->reviewer($r,$actor);
             abort_unless((int)$r->created_by!==(int)$actor->id&&(int)$e->finance_owner_id===(int)$actor->id,403,'The independent designated finance owner reviews operating sources.');
             if($r->status===$v['decision']){abort_unless((int)$r->approved_by===(int)$actor->id&&$r->review_note===$v['review_note'],409);return;}
             abort_unless($r->status==='draft',409);$maker=User::findOrFail($r->created_by);abort_unless($maker->status==='active',403);
@@ -98,13 +100,13 @@ class AccountingOperations
     }
     public function authorizeDraft(int $entity,int $id,array $payload,object $actor):array
     {
-        abort_unless($this->enabled(),503);$r=$this->document($entity,$id,$actor,false);$this->permission($actor,$r->domain,'prepare');
+        abort_unless($this->enabled(),503);$r=$this->document($entity,$id,$actor,false);$this->permission($actor,$r->domain,'prepare');abort_unless($this->enabled($r->domain),503);
         abort_unless($r->status==='approved'&&!$r->journal_id&&(int)$r->created_by===(int)$actor->id&&AccountingSalesPosting::fingerprint($payload)===AccountingSalesPosting::fingerprint($this->payload($r)),422,'Use the immutable independently approved source payload.');
         return array_map(fn($l)=>(int)$l['account_id'],$payload['lines']);
     }
     public function authorizeTransition(object $j,object $actor,string $action):void
     {
-        abort_unless($this->enabled(),503);$r=$this->scope(DB::table('accounting_operations')->where('entity_id',$j->entity_id),$actor)->where('journal_id',$j->id)->lockForUpdate()->first();abort_unless($r&&$r->status==='approved',404);if(isset(json_decode($r->plan,true)['budget_key']))abort_unless(app(AccountingBudgets::class)->enabled(),503,'Linked budget continuity is disabled.');$this->permission($actor,$r->domain,$action==='approve'?'approve':($action==='post'?'post':'prepare'));app(AccountingLedger::class)->exhibition($r->exhibition_id,$actor);if($action==='post'&&in_array($r->kind,['advance','payment','refund','direct_expense','deposit','deposit_refund'],true))$this->permission($actor,$r->domain,'pay');
+        abort_unless($this->enabled(),503);$r=$this->scope(DB::table('accounting_operations')->where('entity_id',$j->entity_id),$actor)->where('journal_id',$j->id)->lockForUpdate()->first();abort_unless($r&&$r->status==='approved',404);abort_unless($this->enabled($r->domain),503);if(isset(json_decode($r->plan,true)['budget_key']))abort_unless(app(AccountingBudgets::class)->enabled(),503,'Linked budget continuity is disabled.');$this->permission($actor,$r->domain,$action==='approve'?'approve':($action==='post'?'post':'prepare'));app(AccountingLedger::class)->exhibition($r->exhibition_id,$actor);if($r->domain==='payroll'&&$action==='approve')app(AccountingPayroll::class)->reviewer($r,$actor);if($action==='post'&&in_array($r->kind,['advance','payment','refund','direct_expense','deposit','deposit_refund','salary_payment'],true))$this->permission($actor,$r->domain,'pay');
     }
     public function beforePost(object $j,object $actor):void
     {
@@ -129,7 +131,7 @@ class AccountingOperations
         $total=(clone $query)->when(!empty($v['search']),fn($q)=>$q->where(fn($x)=>$x->where('reference','like','%'.$v['search'].'%')->orWhere('kind','like','%'.$v['search'].'%')->orWhere('status','like','%'.$v['search'].'%')->orWhereIn('party_id',DB::table('accounting_operating_parties')->where('name','like','%'.$v['search'].'%')->orWhere('code','like','%'.$v['search'].'%')->select('id'))))->count();
         $rows=(clone $query)->when(!empty($v['search']),fn($q)=>$q->where(fn($x)=>$x->where('reference','like','%'.$v['search'].'%')->orWhere('kind','like','%'.$v['search'].'%')->orWhere('status','like','%'.$v['search'].'%')->orWhereIn('party_id',DB::table('accounting_operating_parties')->where('name','like','%'.$v['search'].'%')->orWhere('code','like','%'.$v['search'].'%')->select('id'))))->orderByDesc('id')->offset((($v['page']??1)-1)*50)->limit(50)->get();
         $statuses=DB::table('accounting_journals')->whereIn('id',$rows->pluck('journal_id')->filter())->pluck('status','id');foreach($rows as$r){$r->data=json_decode($r->input,true);$r->details=json_decode($r->plan,true);$r->journal_status=$r->journal_id?($statuses[$r->journal_id]??null):null;}
-        $parties=$domain==='budgets'?collect():DB::table('accounting_operating_parties')->where('entity_id',$entity)->whereIn('id',DB::table('accounting_party_exhibitions')->when($actor->role!=='super_admin'&&!$actor->all_exhibitions,fn($q)=>$q->whereIn('exhibition_id',DB::table('exhibition_user')->where('user_id',$actor->id)->select('exhibition_id')))->select('party_id'))->get(['id','code','name']);
+        $parties=$domain==='budgets'?collect():DB::table('accounting_operating_parties')->where('entity_id',$entity)->where('kind',$domain==='payroll'?'employee':'supplier')->when($domain==='payroll',fn($q)=>$q->whereIn(DB::raw("CAST(JSON_UNQUOTE(JSON_EXTRACT(profile,'$.employee_id')) AS UNSIGNED)"),app(RecordAccess::class)->query('employees',$actor)->select('id')))->whereIn('id',DB::table('accounting_party_exhibitions')->when($actor->role!=='super_admin'&&!$actor->all_exhibitions,fn($q)=>$q->whereIn('exhibition_id',DB::table('exhibition_user')->where('user_id',$actor->id)->select('exhibition_id')))->select('party_id'))->get(['id','code','name']);
         $lookups=(clone $query)->where('status','approved')->orderByDesc('id')->get(['id','kind','status','reference','party_id','journal_id']);$journals=DB::table('accounting_journals')->whereIn('id',$lookups->pluck('journal_id')->filter())->pluck('status','id');foreach($lookups as$r)$r->journal_status=$r->journal_id?($journals[$r->journal_id]??null):null;
         $balances=DB::table('accounting_operation_entries as e')->join('accounting_accounts as a','a.id','=','e.account_id')->join('accounting_outbox as o','o.journal_id','=','e.journal_id')->where('e.entity_id',$entity)->whereIn('e.operation_id',(clone $query)->select('id'))->groupBy('e.party_id','e.account_id','a.code','a.name','a.type')->selectRaw('e.party_id,e.account_id,a.code,a.name,a.type,SUM(e.debit_minor) AS debit_minor,SUM(e.credit_minor) AS credit_minor')->get();
         foreach($balances as$r)$r->balance=CommissionMath::money((int)$r->debit_minor-(int)$r->credit_minor);

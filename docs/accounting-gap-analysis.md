@@ -112,3 +112,10 @@ Still incomplete: supplier profile/bank revisions and due-date/installment sched
 
 
 Follow-up in this increment adds explicit additional-cost estimates/EAC and native budget pagination/search. Complete scenarios, financing/cash forecasts and current/superseded badges remain absent; the earlier remaining-estimate/pagination entries above are superseded by this paragraph.
+
+
+## Payroll integration delta — 9 December 2026
+
+Implemented completed-month EGP salary mapping/contracts, explicit earnings/deductions, independent salary accrual, partial actual salary settlement, employee-private native screens and original commission payout/recovery statement association. Commission cash must be independently approved and GL-posted through existing sales or historical authority; no duplicate cost/cash posting, source claim or salary month. Shared cash-reference fencing covers concurrent salary and native bank commission requests. Original HR salary, commission lots/rates, customer cash and business workflows remain.
+
+This is a reviewed manual-input payroll path, not a completed statutory payroll engine: effective legal tax/insurance formulas, proration/leave/termination, bank batch files, combined salary+commission transfer allocation, printable legal payslip PDF/email, employer contributions, payroll corrections/returned salary payments and automatic salary-to-commission clawback offsets remain separate future work. Approved unposted payroll sources currently require a forward correction under paused writes; they are not silently editable/voidable. No such incomplete operational mode is enabled. Source drafts may be rejected and corrected under a new permanent reference; posted sources cannot be deleted or manually reversed. Full master-brief assets/treasury/statements/legal-document gaps remain as previously recorded.

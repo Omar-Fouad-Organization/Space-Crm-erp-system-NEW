@@ -72,6 +72,12 @@ class AccountingLedger
             && !app(PermissionPolicy::class)->allows('accounting.view_all', $actor)) {
             $q->whereIn('created_by', app(PermissionPolicy::class)->owners($actor));
         }
+        if (Schema::hasTable('accounting_operations')) {
+            $policy=app(PermissionPolicy::class);$private=true;foreach(['accounting.payroll_view','employees.view','employees.salary.view','commissions.view_all']as$permission)if(!$policy->allows($permission,$actor))$private=false;
+            $payroll=DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','payroll')->whereNotNull('journal_id');
+            if($private)$payroll->whereNotIn('id',app(AccountingOperations::class)->scope(DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','payroll'),$actor)->select('id'));
+            $q->whereNotIn('id',$payroll->select('journal_id'));
+        }
         return $q;
     }
 
@@ -269,7 +275,7 @@ class AccountingLedger
                 && DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['policy_id'])->exists(), 422, 'Period and policy must belong to this entity.');
             foreach ($lines as $line) {
                 $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $line['account_id'])->lockForUpdate()->first();
-                abort_unless($account && $account->posting && ($account->control_ledger === null || ($operation!==null&&$account->control_ledger==='supplier'&&in_array((int)$account->id,$operationAccounts,true)) || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
+                abort_unless($account && $account->posting && ($account->control_ledger === null || ($operation!==null&&in_array($account->control_ledger,['supplier','employee'],true)&&in_array((int)$account->id,$operationAccounts,true)) || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
                     422, 'Manual journals cannot post to subledger controls.');
                 if ($line['cost_center_id']) {
                     $center = DB::table('accounting_cost_centers')->where('entity_id', $entity)->find($line['cost_center_id']);
