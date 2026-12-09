@@ -95,6 +95,11 @@ class AccountingSalesConcurrencyTest extends TestCase
         $l=app(AccountingLedger::class);$l->transition($f->entity,$r->journal_id,'submit',$f->maker);$l->transition($f->entity,$r->journal_id,'approve',$f->reviewer);$c=['entity'=>$f->entity,'actor'=>$f->maker->id,'action'=>'post','source'=>$r->journal_id];$this->assertSame(['posted','posted'],$this->race([$c,$c]));$this->assertSame(1,DB::table('accounting_outbox')->where('journal_id',$r->journal_id)->count());$this->assertSame(1140000,app(\App\Services\AccountingDebitNotes::class)->gross($f->deal));
     }
 
+    public function test_supplier_settlement_concurrency_and_exact_review_retries_preserve_one_payable_effect():void
+    {
+        $f=new \Tests\Support\PurchasingFixture;$invoice=$f->purchaseInvoice($f->order());$f->source('payment',['invoice_id'=>$invoice,'amount'=>'100000','execution_reference'=>'SYNTH-RACE-INITIAL']);$a=$f->prepareSource('payment',['invoice_id'=>$invoice,'amount'=>'50000','execution_reference'=>'SYNTH-RACE-A']);$b=$f->prepareSource('payment',['invoice_id'=>$invoice,'amount'=>'50000','execution_reference'=>'SYNTH-RACE-B']);$base=['entity'=>$f->entity,'actor'=>$f->reviewer->id,'action'=>'purchase_review'];$result=$this->race([[...$base,'source'=>$a],[...$base,'source'=>$b]]);sort($result);$this->assertSame(['approved','blocked'],$result);$winner=DB::table('accounting_operations')->whereIn('id',[$a,$b])->where('status','approved')->first();$command=[...$base,'source'=>$winner->id];$this->assertSame(['approved','approved'],$this->race([$command,$command]));$l=app(AccountingLedger::class);$l->transition($f->entity,$winner->journal_id,'submit',$f->maker);$l->transition($f->entity,$winner->journal_id,'approve',$f->reviewer);$command=['entity'=>$f->entity,'actor'=>$f->maker->id,'action'=>'post','source'=>$winner->journal_id];$this->assertSame(['posted','posted'],$this->race([$command,$command]));$this->assertSame(1,DB::table('accounting_outbox')->where('journal_id',$winner->journal_id)->count());$this->assertSame(0,app(\App\Services\AccountingPurchases::class)->invoiceAvailable($f->entity,DB::table('accounting_operations')->find($invoice)));
+    }
+
     private function race(array $commands): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0'); $this->assertNotFalse($server);

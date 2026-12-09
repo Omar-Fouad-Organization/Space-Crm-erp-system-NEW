@@ -6,6 +6,11 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
+    Route::get('{entity}/budget-reports/{budget}',[$c,'budgetReport'])->whereNumber(['entity','budget']);
+    Route::get('{entity}/operation-sources/{operation}',[$c,'operationSource'])->whereNumber(['entity','operation']);
+    Route::get('{entity}/operations/{domain}',[$c,'operations'])->whereNumber('entity')->whereIn('domain',['purchases','budgets']);
+    Route::post('{entity}/operations/{domain}/{kind}',[$c,'prepareOperation'])->whereNumber('entity')->whereIn('domain',['purchases','budgets']);
+    Route::post('{entity}/operations/{operation}/review',[$c,'reviewOperation'])->whereNumber(['entity','operation']);
     Route::post('entities', [$c, 'entity']);
     Route::post('{entity}/memberships', [$c, 'membership'])->whereNumber('entity');
     Route::post('{entity}/configuration/{kind}', [$c, 'configure'])->whereNumber('entity');

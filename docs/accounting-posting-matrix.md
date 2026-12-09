@@ -176,3 +176,25 @@ Unposted linked credits can be voided only through the existing independently ap
 | Original receipt return | Existing explicit chargeback/refund controls | Original bank/control source | Reverses the original receipt lot/rate, never reprices historical cash |
 
 Multiple posted supplements accumulate only once through their bound posted journals. A separately reviewed credit can reduce the combined same-rate invoice consideration, with existing cumulative net/VAT rounding and original allocation-release rules. Unposted supplementary documents can be independently voided and replaced; originals remain. Posted sources cannot be voided or manually reversed through a generic journal.
+
+
+## Purchasing, supplier settlement and budget sources — 9 December 2026
+
+| Source | Debit | Credit | Boundary |
+| --- | --- | --- | --- |
+| Supplier/request/quotation/PO/acceptance/cancellation/discrepancy/budget approval | No GL | No GL | Retained independent review; accepted quantity is not an invoice/payment |
+| Supplier invoice | Reviewed expense/prepayment/asset/consumable account; approved recoverable input VAT separately | Supplier AP | Original accepted item quantities/prices or separate approved discrepancy; recoverability explicitly reviewed |
+| Supplier advance | Supplier advance control | Actual bank/cash | Unique independently evidenced execution, no expense |
+| Advance allocation | Supplier AP | Original supplier advance | Same supplier/event, bounded original posted capacities; no cash/second expense |
+| Supplier payment | Supplier AP | Actual bank/cash | Remaining invoice after approved reservations; no second expense |
+| Supplier credit | Unpaid AP first, excess supplier advance | Original cost/input VAT | Original tax treatment; bounded per-original-cost-line reversal; no invented refund |
+| Executed supplier refund | Actual bank/cash | Original advance/paid-credit | Separate actual return reference, no automatic revenue |
+| Direct paid expense | Expense and eligible input VAT | Actual bank/cash | Distinct from AP invoice; one supplier invoice/execution identity |
+| Refundable deposit | Supplier deposit asset | Actual bank/cash | Never rent expense on payment |
+| Actual deposit return | Actual bank/cash | Original deposit asset | Separate execution reference |
+| Approved deposit retention | Reviewed expense | Original deposit asset | Only retained amount is cost |
+
+Shared 2,000,000 budget / 600,000 allocation leaves 1,400,000 unallocated and creates zero GL. These figures are synthetic acceptance inputs, not operational obligations. An original 150,000 PO with 50,000 posted invoice leaves 100,000 open commitment; actual plus commitment remains 150,000. Approved overruns remain visible, never silently capped.
+
+
+Reviewed additional line forecasts are nonposting planning values. Synthetic current actual100,000 + open commitment0 + additional forecast12,500 = EAC112,500, against allocated200,000 leaves variance87,500. Another isolated test includes all three components: actual50,000 + commitment100,000 + additional25,000 =175,000, variance25,000. The additional estimate must exclude costs already actual/committed; negative values are rejected rather than masking overruns.

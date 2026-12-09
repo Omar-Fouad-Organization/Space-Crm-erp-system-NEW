@@ -11,7 +11,7 @@ config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounti
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 config(['accounting.historical_adjustments_enabled'=>true]);
 config(['accounting.historical_amendments_enabled'=>true]);
-config(['accounting.debit_notes_enabled'=>true]);
+config(['accounting.debit_notes_enabled'=>true,'accounting.operations_enabled'=>true]);
 config(['accounting.post_invoice_prices_enabled'=>true,'accounting.prospective_policies_enabled'=>true]);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
@@ -21,7 +21,7 @@ stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Worker not released.'); }
 try {
     if(isset($input['delay_us']))usleep(min(1000000,max(0,(int)$input['delay_us'])));
-    if ($input['action']==='future_policy_review') {
+    if($input['action']==='purchase_review'){config(['accounting.operations_enabled'=>true]);app(\App\Services\AccountingOperations::class)->review($input['entity'],$input['source'],['decision'=>'approved','review_note'=>'Synthetic concurrent supplier owner review'],$actor);$result='approved';} elseif ($input['action']==='future_policy_review') {
         app(\App\Services\AccountingProspectivePolicies::class)->review($input['entity'],$input['source'],['decision'=>'approved','review_note'=>'Synthetic competing independent future policy reviews'],$actor);$result='applied';
     } elseif ($input['action']==='pricing_review') {
         app(\App\Services\AccountingPostInvoicePrices::class)->review($input['entity'],$input['source'],['decision'=>'approved','review_note'=>'Synthetic competing independent original invoice price reviews'],$actor);$result='approved';

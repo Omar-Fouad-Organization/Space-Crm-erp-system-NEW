@@ -192,3 +192,13 @@ Final local regression:212tests passed/1,606assertions (449.65seconds), includin
 
 
 Additional final boundary check:linked_credit_can_reduce_posted_supplementary passed1test/9assertions (64.40seconds). It credits the full11,400original-plus-supplement consideration into exact10,000net/1,400VAT, releases7,980AR/3,420advance, preserves the original invoice and recorded cash, creates no executed refund and rejects excess credit. No broader rerun was needed after adding this test-only case; production code remains the final212-test verified version.
+
+
+## Purchasing/budget acceptance — 9 December 2026
+
+New AccountingPurchasesTest and AccountingBudgetsTest use guarded synthetic PurchasingFixture only; no production seeds. Cover 100,000 advance + 150,000 invoice + allocation leaving 50,000 AP; actual payment without a second expense; partial acceptance/invoice/cancellation; invoice/execution duplicate and overpayment rejection; original tax recoverability; paid credit->advance->separate actual refund; deposit return/retention; one-cent multi-line credit bounds; independently retained draft/unposted void and linked replacement; immutable source/direct journal bypass; event assignment; pay denial; default-off historical readability; original preparer access revocation. Approved lookup DTO status is covered because native browser testing found it missing.
+
+AccountingSalesConcurrencyTest adds independent competing supplier-settlement reviews and exact review/post replay: one payable effect/outbox, not two. Budget tests cover the one 2m shared envelope, 600k allocated/1.4m unallocated, explicit calendar months, partial-invoice actual versus remaining commitment, cancellation, preserved revisions, uncapped negative variance, over-allocation, self-review and stale revision denial. Synthetic zero/14-percent tax fixtures are configured test cases, not legal defaults. Browser/migration/restore and final local counts are recorded separately in accounting-progress.md; no GitHub Actions result is inferred from local success.
+
+
+Final budget coverage additionally verifies nonnegative additional forecasts, actual+open commitment+extra EAC, immutable estimate revisions and zero journal/outbox effects. Native independently approved forecast version also demonstrated actual100,000 + extra12,500 =112,500 with variance87,500; original version, full pre/post GL/outbox counters and original business rows unchanged. Screenshot review found real mobile dialog clipping despite a passing document-level overflow check; new dialogs now have explicit viewport width/min-width constraints. Actual dialog bounds are checked, not only body scroll width.

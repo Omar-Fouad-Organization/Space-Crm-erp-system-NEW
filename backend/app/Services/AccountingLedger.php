@@ -222,7 +222,7 @@ class AccountingLedger
         });
     }
 
-    public function draft(int $entity, array $input, object $actor, ?int $salesEvent = null, ?int $fxDocument = null, ?int $opening = null, ?int $commissionBooking = null): int
+    public function draft(int $entity, array $input, object $actor, ?int $salesEvent = null, ?int $fxDocument = null, ?int $opening = null, ?int $commissionBooking = null, ?int $operation = null): int
     {
         $this->entity($entity, $actor, 'prepare');
         $v = $this->validate($input, ['command_key' => 'required|uuid', 'period_id' => 'required|integer', 'policy_id' => 'required|integer',
@@ -243,13 +243,15 @@ class AccountingLedger
         }
         abort_unless($debit === $credit, 422, 'Journal debits and credits must balance exactly.');
         $hash = hash('sha256', json_encode(['actor' => $actor->id, 'request' => $v], JSON_THROW_ON_ERROR));
-        abort_if(count(array_filter([$salesEvent,$fxDocument,$opening,$commissionBooking],fn($v)=>$v!==null))>1,422);
+        abort_if(count(array_filter([$salesEvent,$fxDocument,$opening,$commissionBooking,$operation],fn($v)=>$v!==null))>1,422);
+        if($operation!==null)$hash=hash('sha256',$hash.':operation:'.$operation);
         if($commissionBooking!==null)$hash=hash('sha256',$hash.':commission:'.$commissionBooking);
         if($opening!==null)$hash=hash('sha256',$hash.':opening:'.$opening);
         if ($fxDocument!==null) { $hash=hash('sha256',$hash.':fx:'.$fxDocument); }
         if ($salesEvent !== null) { $hash = hash('sha256', $hash.':sales:'.$salesEvent); }
-        return DB::transaction(function () use ($entity, $v, $lines, $hash, $actor, $salesEvent, $fxDocument, $opening, $commissionBooking) {
+        return DB::transaction(function () use ($entity, $v, $lines, $hash, $actor, $salesEvent, $fxDocument, $opening, $commissionBooking, $operation) {
             $e = $this->lockEntity($entity, $actor);
+            $operationAccounts=$operation===null?[]:app(AccountingOperations::class)->authorizeDraft($entity,$operation,$v,$actor);
             $openingAccounts=$opening===null?[]:app(AccountingOpeningPosting::class)->authorizeDraft($entity,$opening,$v,$actor);
             $commissionAccounts=$commissionBooking===null?[]:app(AccountingHistoricalCommissions::class)->authorizeDraft($entity,$commissionBooking,$v,$actor);
             $fx=null;
@@ -267,7 +269,7 @@ class AccountingLedger
                 && DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['policy_id'])->exists(), 422, 'Period and policy must belong to this entity.');
             foreach ($lines as $line) {
                 $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $line['account_id'])->lockForUpdate()->first();
-                abort_unless($account && $account->posting && ($account->control_ledger === null || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
+                abort_unless($account && $account->posting && ($account->control_ledger === null || ($operation!==null&&$account->control_ledger==='supplier'&&in_array((int)$account->id,$operationAccounts,true)) || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
                     422, 'Manual journals cannot post to subledger controls.');
                 if ($line['cost_center_id']) {
                     $center = DB::table('accounting_cost_centers')->where('entity_id', $entity)->find($line['cost_center_id']);
@@ -275,6 +277,7 @@ class AccountingLedger
                 }
             }
             $header = array_diff_key($v, array_flip(['lines']));
+            if($operation!==null)$header['source_type']='operating_source';
             if($fx){$header['source_type']='treasury_fx';}
             if($commissionBooking!==null){$header['source_type']='commission_continuity';}
             if($opening!==null){$header['source_type']='historical_opening';}
@@ -306,6 +309,7 @@ class AccountingLedger
             if (in_array(substr($j->source_type, 6), AccountingSalesAdjustments::EVENTS, true)) { abort_unless(app(AccountingSalesAdjustments::class)->adjustmentsEnabled(), 503); }
             if ($j->source_type==='sales_chargeback') { abort_unless(app(AccountingChargebacks::class)->available(),503); }
             if($j->source_type==='treasury_fx'){abort_unless(app(AccountingFx::class)->enabled(),503);app(PermissionPolicy::class)->authorize('financial.fields.view',$actor);app(PermissionPolicy::class)->authorize('accounting.fx_view',$actor);app(PermissionPolicy::class)->authorize('accounting.fx_'.($action==='submit'?'prepare':$action),$actor);}
+            if($j->source_type==='operating_source')app(AccountingOperations::class)->authorizeTransition($j,$actor,$action);
             if($j->source_type==='historical_opening')app(AccountingOpeningPosting::class)->authorizeTransition($j,$actor,$action);
             if($j->source_type==='commission_continuity')app(AccountingHistoricalCommissions::class)->authorizeTransition($j,$actor,$action);
             $expected = ['submit' => 'draft', 'approve' => 'submitted', 'post' => 'approved'][$action];
@@ -330,6 +334,7 @@ class AccountingLedger
                     && (!$policy->effective_to || $j->accounting_date <= $policy->effective_to), 422, 'An approved effective accounting policy is required.');
                 abort_unless((int) (app(AccountingGovernance::class)->effective('policy', $entity, $j->accounting_date)?->id ?? 0) === (int) $j->policy_id, 422, 'Choose the currently effective policy version for this accounting date.');
                 if (str_starts_with($j->source_type, 'sales_')) { app(AccountingSalesPosting::class)->beforePost($j, $actor); }
+                if($j->source_type==='operating_source')app(AccountingOperations::class)->beforePost($j,$actor);
                 if($j->source_type==='treasury_fx'){app(AccountingFx::class)->beforePost($j,$actor);}
                 if($j->source_type==='commission_continuity')app(AccountingHistoricalCommissions::class)->beforePost($j,$actor);
                 $changes += ['status' => 'posted', 'posted_by' => $actor->id, 'posted_at' => now()];
@@ -404,7 +409,7 @@ class AccountingLedger
             $this->lockEntity($entity, $actor);
             $j = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($j, 404); $this->exhibition($j->exhibition_id, $actor);
-            abort_if(in_array($j->source_type,['treasury_fx','historical_opening','commission_continuity'],true)||str_starts_with($j->source_type, 'sales_'), 422, 'Issued sales sources require their own amendment/credit workflow, not manual journal rejection.');
+            abort_if(in_array($j->source_type,['operating_source','treasury_fx','historical_opening','commission_continuity'],true)||str_starts_with($j->source_type, 'sales_'), 422, 'Issued sales sources require their own amendment/credit workflow, not manual journal rejection.');
             if ($j->status === 'rejected') {
                 abort_unless((int) $j->rejected_by === (int) $actor->id && $j->rejection_reason === $v['reason'], 409, 'Rejection history already exists.'); return;
             }
@@ -447,7 +452,7 @@ class AccountingLedger
             $this->lockEntity($entity, $actor);
             $original = $this->scopedJournals($entity, $actor)->where('id', $id)->lockForUpdate()->first();
             abort_unless($original && $original->status === 'posted', 404);
-            abort_if(in_array($original->source_type,['treasury_fx','historical_opening','commission_continuity'],true)||str_starts_with($original->source_type, 'sales_'), 422, 'A sales source requires a reconciled credit/refund workflow; a manual GL reversal cannot change customer balances.');
+            abort_if(in_array($original->source_type,['operating_source','treasury_fx','historical_opening','commission_continuity'],true)||str_starts_with($original->source_type, 'sales_'), 422, 'A sales source requires a reconciled credit/refund workflow; a manual GL reversal cannot change customer balances.');
             $prior = DB::table('accounting_journals')->where('reverses_id', $id)->lockForUpdate()->first();
             abort_if($prior && $prior->command_key !== $v['command_key'], 409, 'A linked reversal already exists; its history must be retained.');
             $lines = DB::table('accounting_journal_lines')->where('journal_id', $id)->orderBy('line_number')->get()->map(fn ($line) => [

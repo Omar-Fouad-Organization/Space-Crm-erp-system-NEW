@@ -96,3 +96,20 @@ Subsequent work needs independent authorization and scope: increased-price debit
 Completed increment boundaries: (1) additive supplementary source schema and immutable evidence; (2) reused source/journal/control and pending-void lifecycle; (3) posted capacity/credit and separately reviewed native future-policy integration; (4) existing-style bilingual card/dialog, privacy and batched read projections; (5) isolated monetary, concurrency, failure/gate, browser and exact dump/restore checks. Keep existing PRs Draft/unmerged and operational flags off.
 
 Continue the accounting master brief through distinct reviewed bases rather than weakening current eligibility: settled/advance-only historical customer ownership; recognized performance/VAT history; supplier/asset schedules and full closing/statutory integrations. No automatic operational enablement follows from local test success.
+
+
+## Next bounded finance checkpoints — 9 December 2026
+
+Purchasing/supplier source and initial budget code is implemented behind separate default-off gates; final test evidence is in accounting-progress.md. Continue the remaining master brief in isolated, reviewable checkpoints, preserving Clients/Deals design and native authority:
+
+1. Procurement completion: due schedules, profile amendments, private evidence retention, source rounding/partial-price boundaries and legacy expense adoption. Add approval thresholds/delegation without weakening independent owner fallback.
+2. Planning: explicit remaining estimate/forecast versions and scenario/cash views; no forecast creates GL. Complete budget pagination and current/superseded-version presentation.
+3. Payroll: employee-private contracts/variables/effective reviewed rules, independent run approval and actual payment/reversal allocations; reserve native commission entitlement rather than accrue/pay it twice.
+4. Assets/prepayments/accrual/inventory and treasury: immutable source schedules, original-cost bounds, actual bank imports/matching/transfers and funding classification.
+5. Performance recognition, reports/closing/exports and legal documents: approved policy mappings, reconciliation-aware close, auditable drilldowns, actual rendered PDF/XLSX validation and separately gated official adapters.
+6. Rehearsal: exact-code CI, backward-compatibility and real approved backups/cutover rehearsal before any authorized deployment/activation. Both existing PRs stay Draft; no merge/deploy from this task.
+
+Each checkpoint requires focused money/permissions/replay/concurrency tests, native EN/AR responsive checks, old-source hashes and relevant regression. Never run destructive suites concurrently against the same test schema. Full regression only after meaningful changes, not for documentation edits.
+
+
+Initial explicit additional-cost estimates and budget server pagination/search are now implemented. Remaining planning work is full scenario and financing/cash-calendar forecasts plus current/superseded presentation. No planning value automatically posts.
