@@ -131,9 +131,9 @@ class CommissionLedger
         return $id;
     }
 
-    public function createVersion(object $account, object $deal, int $actor, string $reason, ?int $workflow = null, ?int $employee = null, ?array $historical = null): object
+    public function createVersion(object $account, object $deal, int $actor, string $reason, ?int $workflow = null, ?int $employee = null, ?array $historical = null, ?int $prospective = null): object
     {
-        app(AccountingCommissionBridge::class)->guard($account, 'version');
+        if($prospective!==null){abort_if($workflow!==null||$employee!==null||$historical!==null,422);$historical=app(AccountingProspectivePolicies::class)->authorizeVersion($account,$deal,$actor,$prospective);}else app(AccountingCommissionBridge::class)->guard($account, 'version');
         $cash = $this->cash($deal->id);
         $balance = $this->balances($account->id);
         $terms = $historical ?? CommissionMath::terms($deal);
@@ -158,10 +158,11 @@ class CommissionLedger
             'workflow_request_id' => $workflow, 'created_by' => $actor, 'approved_by' => $actor,
             'reason' => $reason, 'effective_at' => now(), 'created_at' => now(),
         ]);
+        if($prospective!==null)app(AccountingProspectivePolicies::class)->recordVersion($prospective,DB::table('commission_policy_versions')->find($id));
         DB::table('commission_accounts')->where('id', $account->id)->update(['current_version' => $number]);
         $version = DB::table('commission_policy_versions')->find($id);
         $this->append($account, $version, 'terms', 'terms:'.$account->id.':'.$number, $actor, $reason,
-            ['potential_delta' => $ceiling - $balance['potential_delta'], 'workflow_request_id' => $workflow]);
+            ['potential_delta' => $ceiling - $balance['potential_delta'], 'workflow_request_id' => $workflow,...($prospective!==null?['effective_date'=>app(AccountingProspectivePolicies::class)->effectiveDate($prospective)]:[])]);
         return $version;
     }
 
@@ -210,7 +211,7 @@ class CommissionLedger
             || DB::table('commission_ledger_entries')->where('event_key', 'receipt:'.$payment->id)->lockForUpdate()->first()) {
             return;
         }
-        $version = $this->version($account);
+        app(AccountingProspectivePolicies::class)->guardDate($account->deal_id,$payment->paid_date);$version = $this->version($account);
         $balance = $this->balances($account->id);
         $cash = $this->cash($account->deal_id);
         $deal = DB::table('deals')->find($account->deal_id);

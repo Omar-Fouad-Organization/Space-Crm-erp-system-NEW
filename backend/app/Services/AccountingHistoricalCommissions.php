@@ -31,7 +31,7 @@ class AccountingHistoricalCommissions
     }
     public function guard(object $account,?string $kind=null):void
     {
-        if(!$this->profile($account->id))return;if($joint=app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
+        app(AccountingProspectivePolicies::class)->guard($account);if(!$this->profile($account->id))return;if($joint=app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
         abort_unless($this->enabled()&&$account->status==='active',503,'The reconciled historical commission authority is unavailable.');
         abort_if(in_array($kind,['offset','attribution','activate','historical_baseline','version'],true),422,'A reconciled commission policy needs a separately reviewed prospective amendment.');
     }
@@ -123,7 +123,7 @@ class AccountingHistoricalCommissions
     public function capture(object $account,int $entry):void
     {
         $p=$this->profile($account->id);if(!$p)return;$this->guard($account);$e=DB::table('commission_ledger_entries')->where('id',$entry)->where('account_id',$account->id)->firstOrFail();
-        $snapshot=json_decode($p->snapshot,true);$versions=[(int)$p->commission_version_id,...array_map(fn($lot)=>(int)$lot['version']['id'],$snapshot['lots'])];
+        $snapshot=json_decode($p->snapshot,true);$versions=[...app(AccountingProspectivePolicies::class)->versions($account->id),(int)$p->commission_version_id,...array_map(fn($lot)=>(int)$lot['version']['id'],$snapshot['lots'])];
         if((int)$e->id<=max([0,...array_column($snapshot['entries'],'id')])){$original=collect($snapshot['entries'])->firstWhere('id',$e->id);abort_unless($original&&hash_equals($this->hash($original),$this->hash((array)$e)),409,'Original commission history changed.');return;}
         abort_unless(in_array((int)$e->version_id,$versions,true)&&$e->effective_date>=$p->starts_on&&CommissionMath::cents($e->offset_paid_delta)===0&&CommissionMath::cents($e->offset_recovered_delta)===0,422,'The reconciled policy, supported settlement type or financial cutover date changed.');
         if(DB::table('accounting_historical_commission_effects')->where('commission_entry_id',$entry)->first())return;
@@ -180,7 +180,7 @@ class AccountingHistoricalCommissions
     {
         $this->permission($actor,'post');$b=DB::table('accounting_historical_commission_bookings')->where('entity_id',$j->entity_id)->where('journal_id',$j->id)->lockForUpdate()->first();abort_unless($b&&$b->status==='prepared',409);
         $e=DB::table('accounting_historical_commission_effects')->where('id',$b->effect_id)->lockForUpdate()->firstOrFail();$p=$this->scopedProfile($j->entity_id,$e->profile_id,$actor);$a=DB::table('commission_accounts')->where('id',$p->commission_account_id)->firstOrFail();$this->guard($a);
-        $this->mappings($j->entity_id,$p);abort_unless((int)app(CommissionLedger::class)->version($a)->id===(int)$p->commission_version_id,409,'Original commission policy authority changed.');
+        $this->mappings($j->entity_id,$p);abort_unless((int)app(CommissionLedger::class)->version($a)->id===app(AccountingProspectivePolicies::class)->authority($a,(int)$p->commission_version_id),409,'Original commission policy authority changed.');
         $source=DB::table('commission_ledger_entries')->where('id',$e->commission_entry_id)->firstOrFail();abort_unless(hash_equals($e->entry_sha256,$this->hash((array)$source))&&(int)$source->salesperson_id===(int)$e->employee_id,409);
         if($source->action_id)abort_unless(DB::table('commission_actions')->where('id',$source->action_id)->where('status','approved')->exists(),422,'The existing cash/approval command must be independently approved.');
         abort_if(DB::table('accounting_historical_commission_effects as prior')->where('profile_id',$p->id)->where('prior.id','<',$e->id)->whereNotExists(function($q){$q->selectRaw('1')->from('accounting_historical_commission_bookings as b')->join('accounting_outbox as o','o.journal_id','=','b.journal_id')->whereColumn('b.effect_id','prior.id')->where('b.status','posted');})->exists(),409,'Post earlier financial effects for this commission account first.');
@@ -205,7 +205,7 @@ class AccountingHistoricalCommissions
         $accounts=DB::table('commission_accounts as a')->join('deals as d','d.id','=','a.deal_id')->whereIn('a.id',$ids)->where('a.currency','EGP')->get(['a.id','a.deal_id','a.status','a.recognition_mode','d.name as deal','d.exhibition_id']);
         $profiles=Schema::hasTable('accounting_historical_commission_profiles')?DB::table('accounting_historical_commission_profiles')->where('entity_id',$entity)->whereIn('commission_account_id',$ids)->get():collect();
         $effects=Schema::hasTable('accounting_historical_commission_effects')?DB::table('accounting_historical_commission_effects')->whereIn('profile_id',$profiles->pluck('id'))->orderBy('id')->get():collect();
-        $jointProfiles=Schema::hasTable('accounting_joint_opening_links')?DB::table('accounting_joint_opening_links')->where('entity_id',$entity)->pluck('commission_profile_id')->all():[];foreach($effects as$effect)$effect->write_enabled=$this->enabled()&&(!in_array($effect->profile_id,$jointProfiles)||app(AccountingJointOpening::class)->writable((int)$profiles->firstWhere('id',$effect->profile_id)->commission_account_id));
+        $jointProfiles=Schema::hasTable('accounting_joint_opening_links')?DB::table('accounting_joint_opening_links')->where('entity_id',$entity)->pluck('commission_profile_id')->all():[];foreach($effects as$effect)$effect->write_enabled=$this->enabled()&&app(AccountingProspectivePolicies::class)->writable((int)$profiles->firstWhere('id',$effect->profile_id)->commission_account_id)&&(!in_array($effect->profile_id,$jointProfiles)||app(AccountingJointOpening::class)->writable((int)$profiles->firstWhere('id',$effect->profile_id)->commission_account_id));
         $bookings=Schema::hasTable('accounting_historical_commission_bookings')?DB::table('accounting_historical_commission_bookings as b')->leftJoin('accounting_journals as j','j.id','=','b.journal_id')->where('b.entity_id',$entity)->whereIn('b.effect_id',$effects->pluck('id'))->orderByDesc('b.id')->get(['b.*','j.status as journal_status']):collect();
         $employees=DB::table('commission_policy_versions')->whereIn('account_id',$ids)->join('users','users.id','=','commission_policy_versions.salesperson_id')->distinct()->get(['users.id','users.name']);
         return ['enabled'=>$this->enabled(),'accounts'=>$accounts,'employees'=>$employees,'profiles'=>$profiles,'effects'=>$effects,'bookings'=>$bookings];

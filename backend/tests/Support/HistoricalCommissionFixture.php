@@ -10,7 +10,7 @@ class HistoricalCommissionFixture extends SalesLedgerFixture
     public int $commissionAccount;public int $originalPayment;public array $reviewInput;public array $openingInput;
     public function __construct(bool $overpaid=false,string $entityCode='SYNTH_SALES',?string $fixtureLabel=null)
     {
-        parent::__construct([], '5',$entityCode,$fixtureLabel??($entityCode==='SYNTH_SALES'?null:'Synthetic historical commission'));
+        $previousClock=\Illuminate\Support\Carbon::getTestNow();\Illuminate\Support\Carbon::setTestNow('2026-12-04 12:00:00');try{parent::__construct([], '5',$entityCode,$fixtureLabel??($entityCode==='SYNTH_SALES'?null:'Synthetic historical commission'));
         config(['commission_ledger.enabled'=>false,'commission_ledger.payouts_enabled'=>true,'commission_ledger.historical_baselines_enabled'=>true,'accounting.cutover_review_enabled'=>true,'accounting.historical_opening_enabled'=>true,'accounting.historical_commissions_enabled'=>true]);
         DB::table('accounting_entities')->where('id',$this->entity)->update(['cutover_date'=>null,'cutover_approved_at'=>null]);$crm=app(CrmService::class);
         $this->originalPayment=$crm->save('payments',['name'=>$fixtureLabel?$fixtureLabel.' original receipt':'Synthetic original commission receipt','payment_schedule_id'=>$this->schedule,'amount'=>$overpaid?'10260':'3420','paid_date'=>'2026-12-02','method'=>'bank_transfer'],$this->maker)['id'];
@@ -28,6 +28,7 @@ class HistoricalCommissionFixture extends SalesLedgerFixture
             ['source_key'=>'CLOSING-CAPITAL','account_id'=>$this->accounts['3100'],'debit'=>'0','credit'=>'1000'],
         ]];
         $this->openingInput=['command_key'=>(string)Str::uuid(),'period_id'=>$this->period,'policy_id'=>$this->policy,'backup_reference'=>'Synthetic private paired backup evidence','backup_sha256'=>hash('sha256','synthetic backup'),'restore_reference'=>'Synthetic private isolated restore evidence','restore_sha256'=>hash('sha256','synthetic restore'),'scope_acknowledgment'=>'reviewed_commission_and_treasury'];
+        }finally{\Illuminate\Support\Carbon::setTestNow($previousClock);}
     }
     public function prepareOpening():int
     {

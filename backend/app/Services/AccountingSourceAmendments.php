@@ -79,7 +79,7 @@ class AccountingSourceAmendments extends AccountingSalesPosting
             $replacement=null;
             if($a->replacement_input){$replacement=app(AccountingSalesPosting::class)->prepare($entity,$a->source_kind,json_decode($a->replacement_input,true,flags:JSON_THROW_ON_ERROR),User::findOrFail($a->created_by));}
             DB::table('accounting_source_amendments')->where('id',$id)->update(['status'=>'approved','approved_at'=>now(),'replacement_source_id'=>$replacement]);
-            $this->audit($entity,$actor,'sales.source_voided',$r->id,['kind'=>$a->source_kind,'amendment'=>$id,'replacement'=>$replacement,'posted_effect'=>false]);return $replacement;
+            app(AccountingPostInvoicePrices::class)->sourceVoided($a->source_kind,$r->id);$this->audit($entity,$actor,'sales.source_voided',$r->id,['kind'=>$a->source_kind,'amendment'=>$id,'replacement'=>$replacement,'posted_effect'=>false]);return $replacement;
         });
     }
     public function overview(int $entity,int $deal,object $actor): array

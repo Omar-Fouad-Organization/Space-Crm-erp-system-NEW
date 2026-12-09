@@ -88,3 +88,10 @@ Still separate:original discounts or pricing amendments without original invoice
 Completed the original material pre-invoice discount and historical commission-rate adoption path with complete independent native audit/version evidence. Current data and earned/paid histories remain authoritative; no repaired sample records, invented rates or reconstructed approvals. Existing price and rate workflows are reused.
 
 Still separate:pricing on/after the original invoice (including same-day ambiguity), original fiscal debit/credit reissuance/versioning, missing/nonmaterial/unexplained audit histories, prospective amendments after GL reconciliation, rate attribution/offset/employee recovery amendments, recognized revenue/remitted VAT, fully settled or advance-only customer adoption, overpayments, deferred costs, FX sales, supplier/assets and full closing/statutory certification. Existing baseline review remains required for raw legacy commission accounts. These histories fail closed rather than being inferred from current values. Operational paired restore/target-engine rehearsal, owner closing evidence and separate activation authorization remain prerequisites.
+
+
+## Linked post-invoice reductions and prospective commission policies — 9 December 2026
+
+Completed this increment: linked post-invoice price reductions and prospective rate/unearned-pool amendments across joint, cleared-sales and historical-native reconciled accounts; current-price net/VAT ownership, native original lots, payouts, recoveries and GL continuity are preserved.
+
+Not included: price increases/supplementary debit documents; fiscal authority submission or legal invoice approval; changing beneficiary, original GL mapping, accrual method or accounting currency through a rate request; automatic cash refunds or historical entitlement repricing. Existing separately scoped FX, original cutover and correction paths retain their own restrictions. Activation requires a separately reviewed schema-first operational release and verified backups; no production or staging deployment was performed here.

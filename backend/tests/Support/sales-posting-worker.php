@@ -11,6 +11,7 @@ config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounti
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 config(['accounting.historical_adjustments_enabled'=>true]);
 config(['accounting.historical_amendments_enabled'=>true]);
+config(['accounting.post_invoice_prices_enabled'=>true,'accounting.prospective_policies_enabled'=>true]);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();
 foreach (['accounting_sales_enrollments', 'accounting_sales_clearings', 'accounting_sales_allocations', 'accounting_journals'] as $table) { DB::table($table)->get(); }
@@ -19,7 +20,11 @@ stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Worker not released.'); }
 try {
     if(isset($input['delay_us']))usleep(min(1000000,max(0,(int)$input['delay_us'])));
-    if ($input['action']==='joint_new_receipt') {
+    if ($input['action']==='future_policy_review') {
+        app(\App\Services\AccountingProspectivePolicies::class)->review($input['entity'],$input['source'],['decision'=>'approved','review_note'=>'Synthetic competing independent future policy reviews'],$actor);$result='applied';
+    } elseif ($input['action']==='pricing_review') {
+        app(\App\Services\AccountingPostInvoicePrices::class)->review($input['entity'],$input['source'],['decision'=>'approved','review_note'=>'Synthetic competing independent original invoice price reviews'],$actor);$result='approved';
+    } elseif ($input['action']==='joint_new_receipt') {
         app(\App\Services\CrmService::class)->save('payments',$input['payload'],$actor);$result='recorded';
     } elseif ($input['action']==='commission_new_payout') {
         $service=app(\App\Services\CommissionOperations::class);$r=$service->request($input['payload'],\App\Models\User::findOrFail($input['requester']));$service->review($r['id'],['decision'=>'approved','review_note'=>'Synthetic independently reviewed payout racing cutover'],$actor);$result='approved';

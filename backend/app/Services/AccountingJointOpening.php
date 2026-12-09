@@ -64,7 +64,8 @@ class AccountingJointOpening
     {
         $link=$this->enrollment($event->enrollment_id);if(!$link)return;$this->guard($event->enrollment_id);
         $a=DB::table('commission_accounts')->where('id',$link->commission_account_id)->lockForUpdate()->firstOrFail();app(AccountingHistoricalCommissions::class)->guard($a);
-        $ledger=app(CommissionLedger::class);$v=$ledger->version($a);$p=app(AccountingHistoricalCommissions::class)->profile($a->id);abort_unless($p&&(int)$p->id===(int)$link->commission_profile_id&&(int)$p->commission_version_id===(int)$v->id,409,'Original joint commission authority changed.');
+        $ledger=app(CommissionLedger::class);$v=$ledger->version($a);$p=app(AccountingHistoricalCommissions::class)->profile($a->id);abort_unless($p&&(int)$p->id===(int)$link->commission_profile_id&&app(AccountingProspectivePolicies::class)->authority($a,(int)$p->commission_version_id)===(int)$v->id,409,'Original joint commission authority changed.');
+        if(app(AccountingProspectivePolicies::class)->sourcePosted($a,$event,$actor,'joint'))return;
         $key='joint:'.$event->kind.':'.$event->source_id;if(DB::table('commission_ledger_entries')->where('event_key',$key)->lockForUpdate()->first())return;
         $b=$ledger->balances($a->id);$cash=$this->cash($link);
         // Preserve the historical opening ceiling AND the approved prospective

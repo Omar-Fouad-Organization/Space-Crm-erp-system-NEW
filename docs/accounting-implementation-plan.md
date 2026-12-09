@@ -82,3 +82,10 @@ Release prerequisites remain approval of actual original history, verified opera
 Completed local increment:scoped original audit-ID suggestions; exact before/after native pricing/rate proof; chronological/complete chain/current-contract and original policy checks; immutable indexed original audit ownership; default-off stream guard; native evidence rendering; isolated financial/privacy/rollback/concurrency/browser/restore checks. No changes to native financial calculation/workflow services or Website.
 
 Keep PRs Draft/unmerged and operational gates off. Deploy schema first under closing-writer pause only after explicit operational authorization and verified paired DB/private-file/key restore. Compatible workers/HTTP code must precede staging amendment-bearing packages. Review actual original price/audit/policy schedules and final TB independently. Do not expand post-invoice pricing by silently rewriting invoices, earned commissions, tax or old bank movements; that needs its own fiscal source/version design.
+
+
+## Linked post-invoice reductions and prospective commission policies — 9 December 2026
+
+This increment is complete only after the targeted financial suite, real concurrency workers, native browser lifecycle, RTL/mobile checks, default-off read/write checks and isolated dump/restore verification pass. Keep code in the existing Draft accounting branch; no merge/deployment or commercial activation. Review boundaries: (1) additive schema/feature gates and immutable request services; (2) native accounting/commission integration and server permissions; (3) existing-style embedded cards; (4) synthetic fixtures, concurrency/failure tests and evidence documentation.
+
+Subsequent work needs independent authorization and scope: increased-price debit documents and any legal fiscal submission, original policy basis/beneficiary/GL mapping changes, and operational activation. Do not infer activation from local tests.

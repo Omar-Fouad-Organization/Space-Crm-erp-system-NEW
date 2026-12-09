@@ -102,6 +102,12 @@ class AccountingController extends Controller
     public function historicalCommissions(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json($s->overview($entity,$r->user()));}
     public function commissionBooking(int $entity,Request $r,\App\Services\AccountingHistoricalCommissions $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function cancelCommissionBooking(int $entity,int $booking,Request $r,\App\Services\AccountingHistoricalCommissions $s){$s->cancel($entity,$booking,$r->all(),$r->user());return response()->json(['cancelled'=>true]);}
+    public function priceReductions(int $entity,int $deal,Request $r,\App\Services\AccountingPostInvoicePrices $s){return response()->json($s->overview($entity,$deal,$r->user()));}
+    public function preparePriceReduction(int $entity,int $deal,Request $r,\App\Services\AccountingPostInvoicePrices $s){return response()->json(['id'=>$s->prepareReduction($entity,$deal,$r->all(),$r->user())],201);}
+    public function reviewPriceReduction(int $entity,int $amendment,Request $r,\App\Services\AccountingPostInvoicePrices $s){$s->review($entity,$amendment,$r->all(),$r->user());return response()->json(['reviewed'=>true]);}
+    public function futurePolicies(int $entity,int $deal,Request $r,\App\Services\AccountingProspectivePolicies $s){return response()->json($s->overview($entity,$deal,$r->user()));}
+    public function prepareFuturePolicy(int $entity,int $deal,Request $r,\App\Services\AccountingProspectivePolicies $s){return response()->json(['id'=>$s->preparePolicy($entity,$deal,$r->all(),$r->user())],201);}
+    public function reviewFuturePolicy(int $entity,int $amendment,Request $r,\App\Services\AccountingProspectivePolicies $s){$s->review($entity,$amendment,$r->all(),$r->user());return response()->json(['reviewed'=>true]);}
     public function openingAdjustments(int $entity,int $deal,Request $r,\App\Services\AccountingOpeningAdjustments $s){return response()->json($s->lookup($entity,$deal,$r->user()));}
     public function cutoverOverview(int $entity,Request $r,\App\Services\AccountingCutoverReview $s){return response()->json($s->overview($entity,$r->user()));}
     public function openingPrepare(int $entity,Request $r,\App\Services\AccountingOpeningPosting $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}

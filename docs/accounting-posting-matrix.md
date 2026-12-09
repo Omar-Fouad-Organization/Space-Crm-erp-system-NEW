@@ -149,3 +149,17 @@ No supplier/asset, foreign-currency sale, recognized-revenue, remitted-tax, hist
 | Unsupported/nonmaterial/incomplete/misattributed audit history | Blocked before source adoption | Never substitute sample values or synthesize approval/version history |
 
 Example synthetic price:original quote10,260 at10% discount; approved20% discount before invoice produces gross9,120/net8,000/VAT1,120. Original cleared3,420 yields AR5,700. Opening records only closing balances; subsequent actual collection5,700 brings bank9,120/AR0, deferred8,000/VAT1,120. Rate example:original earned150 stays intact;6% prospective ceiling540 yields future pool390, not a repricing of old earned cash or a naive percentage of each gross receipt.
+
+
+## Linked post-invoice reductions and prospective commission policies — 9 December 2026
+
+| Trigger | Accounting behavior | Commission behavior |
+| --- | --- | --- |
+| Price-reduction request/review | Request then ordinary linked credit draft/journal; no posted balance until existing journal approval/post | No automatic commission payment or refund |
+| Posted price credit | Existing net/VAT correction and customer control entries; original invoice retained | Only original unearned budget changes; earned lots preserved |
+| Future policy approval | No GL posting or cash transaction | Append native terms; preserve earned, approved, paid and original mappings |
+| New cleared cash | Existing explicit clearing and allocation | Frozen future pool divided by remaining eligible cash; final receipt absorbs rounding remainder |
+| Original receipt chargeback/refund | Existing separately reviewed return controls | Reverse original lot/version, never reprice old cash at the new rate |
+| Payout / recovery | Existing independent native commands plus explicit GL booking | Original allocation/FIFO and recovery continuity retained |
+
+Unposted linked credits can be voided only through the existing independently approved pending-source amendment workflow, which cancels the linked price request. Posted credits are never deleted or silently reversed. A new financial correction requires its own reviewed source. Whole-sale cancellation remains the existing full-credit workflow; this new targeted price form requires positive reduced consideration.

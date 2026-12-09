@@ -151,7 +151,7 @@ class AccountingSalesPosting
                 $data += ['client_id' => $d->client_id, 'exhibition_id' => $d->exhibition_id, 'contract_sha256' => $this->digest($this->contract($d)),
                     'contract_snapshot' => json_encode($this->contract($d), JSON_THROW_ON_ERROR)];
             } else {
-                $en = $this->enrollment($entity, $v['enrollment_id'], $actor); $this->dates($entity, $v);
+                $en = $this->enrollment($entity, $v['enrollment_id'], $actor);app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind); $this->dates($entity, $v);
                 abort_unless($v['accounting_date'] >= $en->starts_on, 422, 'The accounting date precedes enrollment.');
                 if ($kind === 'invoices') {
                     abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'The original historical invoice is already represented; a new whole-contract invoice would duplicate it.');
@@ -234,7 +234,7 @@ class AccountingSalesPosting
                 abort_if(DB::table('accounting_sales_enrollments')->where('deal_id', $r->deal_id)->where('status', 'approved')->lockForUpdate()->first(), 409, 'Another enrollment already owns this deal.');
                 abort_unless($e->cutover_date && $e->cutover_approved_at && $r->starts_on >= $e->cutover_date, 503, 'Cutover approval is required.');
             } else {
-                $en = $this->enrollment($entity, $r->enrollment_id, $actor); $this->dates($entity, $r);
+                $en = $this->enrollment($entity, $r->enrollment_id, $actor);app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind,$id); $this->dates($entity, $r);
                 if ($kind === 'invoices') {
                     abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'The original historical invoice is already represented; a new whole-contract invoice would duplicate it.');
                     abort_unless($r->document_date <= now('Africa/Cairo')->toDateString(), 422, 'A future-dated draft cannot be issued before its document date.');
@@ -277,6 +277,7 @@ class AccountingSalesPosting
         abort_unless($this->enabled(), 503, 'Enrolled sales posting dependency is disabled; source journals cannot fall back to manual posting.');
         $event = DB::table('accounting_sales_events')->where('entity_id', $journal->entity_id)->where('journal_id', $journal->id)->lockForUpdate()->first();
         abort_unless($event && $journal->source_type === 'sales_'.$event->kind, 422, 'A bound immutable sales event is required.');
+        app(AccountingPostInvoicePrices::class)->guardMutation($event->enrollment_id,$event->kind,$event->source_id);app(AccountingPostInvoicePrices::class)->authorizePricePost($journal);
         if (in_array($event->kind, AccountingSalesAdjustments::EVENTS, true)) { app(AccountingSalesAdjustments::class)->beforeAdjustmentPost($journal, $event, $actor); return; }
         $en = $this->enrollment($journal->entity_id, $event->enrollment_id, $actor);
         $kind = $event->kind.'s'; $r = DB::table(self::TABLES[$kind])->where('id', $event->source_id)->where('entity_id', $journal->entity_id)->lockForUpdate()->first();
@@ -306,7 +307,7 @@ class AccountingSalesPosting
         if (!Schema::hasTable('accounting_sales_events')) { return ['enabled' => false]; }
         $en = $this->scoped(DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('deal_id', $deal), $actor)->orderByDesc('id')->get();
         $historical=$en->contains(fn($r)=>app(AccountingCustomerOpening::class)->adoption($r->id)!==null);
-        $joint=$en->contains(fn($r)=>app(AccountingJointOpening::class)->enrollment($r->id)!==null);$adjusted=$en->contains(fn($r)=>!app(AccountingOpeningAdjustments::class)->writable($r->id));$write=!$adjusted&&$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available())&&(!$joint||app(AccountingJointOpening::class)->enabled());
+        $joint=$en->contains(fn($r)=>app(AccountingJointOpening::class)->enrollment($r->id)!==null);$adjusted=$en->contains(fn($r)=>!app(AccountingOpeningAdjustments::class)->writable($r->id));$amended=$en->contains(fn($r)=>!app(AccountingProspectivePolicies::class)->enrollmentWritable($r->id)||!app(AccountingPostInvoicePrices::class)->writable($r->id));$write=!$amended&&!$adjusted&&$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available())&&(!$joint||app(AccountingJointOpening::class)->enabled());
         $result = ['historical_customer'=>$historical,'enabled' => true, 'write_enabled' => $write, 'gl_posting_enabled' => (bool) config('accounting.posting_enabled'), 'enrollments' => $en];
         foreach (['invoices', 'clearings', 'allocations'] as $kind) {
             $result[$kind] = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity)->whereIn('enrollment_id', $en->pluck('id')), $actor)->orderByDesc('id')->get();
@@ -364,6 +365,7 @@ class AccountingSalesPosting
             if($historical){if($resource==='payments'&&!$old)abort_unless(isset($input['paid_date'])&&$input['paid_date']>=$en->starts_on,422,'New historical-stream receipts cannot be backdated before cutover.');if($resource==='deals')foreach(['commission_percentage','salesperson_id']as$field)if(array_key_exists($field,$input))abort_unless((string)$input[$field]===(string)$d->$field||($field==='commission_percentage'&&is_numeric($input[$field])&&\Brick\Math\BigDecimal::of((string)$input[$field])->isEqualTo((string)$d->$field)),422,'Historical commission attribution needs a separately reviewed continuity path.');}
             abort_unless($this->enabled(), 503, 'This enrolled financial source is frozen while its sales-posting dependency is unavailable.');
             abort_if($delete, 422, 'Enrolled financial sources are retained; use a reviewed source amendment.');
+            if($resource==='payments'&&!$old&&isset($input['paid_date']))app(AccountingProspectivePolicies::class)->guardDate((int)$deal,$input['paid_date']);
             if ($resource === 'deals') {
                 $profile = Schema::hasTable('accounting_sales_commission_profiles') ? DB::table('accounting_sales_commission_profiles')->where('enrollment_id', $en->id)->where('status', 'approved')->first() : null;
                 if ($profile) {

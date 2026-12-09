@@ -24,7 +24,7 @@ class AccountingCustomerOpening extends AccountingSalesPosting
     }
     public function guard(object $en):void
     {
-        app(AccountingOpeningAdjustments::class)->guard($en->id);if(app(AccountingJointOpening::class)->enrollment($en->id))app(AccountingJointOpening::class)->guard();if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
+        abort_unless(app(AccountingProspectivePolicies::class)->enrollmentWritable($en->id)&&app(AccountingPostInvoicePrices::class)->writable($en->id),503,'Financial amendment continuity is disabled.');app(AccountingOpeningAdjustments::class)->guard($en->id);if(app(AccountingJointOpening::class)->enrollment($en->id))app(AccountingJointOpening::class)->guard();if($this->adoption($en->id))abort_unless($this->available(),503,'Historical customer sources are frozen while their continuity dependency is disabled.');
     }
     public function journal(string $kind,int $source):?int
     {

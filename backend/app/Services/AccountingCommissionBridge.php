@@ -76,7 +76,8 @@ class AccountingCommissionBridge
         if (!$p) { return; }
         $a = DB::table('commission_accounts')->where('id', $p->commission_account_id)->lockForUpdate()->firstOrFail(); $this->guard($a);
         $l = app(CommissionLedger::class); $v = $l->version($a);
-        abort_unless((int) $v->id === (int) $p->commission_version_id, 409, 'Source commission policy changed.');
+        abort_unless((int) $v->id === app(AccountingProspectivePolicies::class)->authority($a,(int)$p->commission_version_id), 409, 'Source commission policy changed.');
+        if(app(AccountingProspectivePolicies::class)->latest($a->id)&&$event->kind==='clearing')$this->costPolicy($event->entity_id,DB::table('accounting_sales_clearings')->find($event->source_id)->accounting_date,$p->cost_treatment);if(app(AccountingProspectivePolicies::class)->sourcePosted($a,$event,$actor,'sales'))return;
         $key = 'sales:'.$event->kind.':'.$event->source_id;
         if (DB::table('commission_ledger_entries')->where('event_key', $key)->lockForUpdate()->first()) { return; }
         $b = $l->balances($a->id);

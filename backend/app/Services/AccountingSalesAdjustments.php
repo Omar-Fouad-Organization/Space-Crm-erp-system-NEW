@@ -178,7 +178,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         abort_if(array_diff(array_keys($input), array_keys($rules)), 422, 'Unsupported adjustment fields.');
         $v = Validator::make($input, $rules)->validate(); $hash = $this->digest(['actor' => $actor->id, 'request' => $v]);
         return DB::transaction(function () use ($entity, $kind, $v, $hash, $actor) {
-            $this->lock($entity, $actor, 'prepare'); $en = $this->enrollment($entity, $v['enrollment_id'], $actor);
+            $this->lock($entity, $actor, 'prepare'); $en = $this->enrollment($entity, $v['enrollment_id'], $actor);app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind);
             if (str_starts_with($kind, 'commission_')) { $this->commissionAccess($en, $actor); }
             if ($kind === 'commission_posts') { $this->commissionAuthority($en); }
             $old = DB::table(self::TABLES[$kind])->where('entity_id', $entity)->where('command_key', $v['command_key'])->lockForUpdate()->first();
@@ -209,7 +209,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         return DB::transaction(function () use ($entity, $kind, $id, $actor) {
             $e = $this->lock($entity, $actor, $kind === 'commission_profiles' ? 'policy_approve' : 'sales_approve');
             $enId = DB::table(self::TABLES[$kind])->where('entity_id', $entity)->where('id', $id)->value('enrollment_id');
-            abort_unless($enId, 404); $en = $this->enrollment($entity, $enId, $actor);
+            abort_unless($enId, 404); $en = $this->enrollment($entity, $enId, $actor);app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind,$id);
             if (str_starts_with($kind, 'commission_')) { $this->commissionAccess($en, $actor); }
             if ($kind === 'commission_posts') { $this->commissionAuthority($en); }
             $r = $this->adjustmentRow($kind, $entity, $id, $actor);
@@ -297,7 +297,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     public function afterSourcePost(object $journal, object $actor): void
     {
         $event = DB::table('accounting_sales_events')->where('journal_id', $journal->id)->first();
-        if ($event && in_array($event->kind, ['clearing', 'credit_note', 'refund', 'chargeback'], true)) { app(AccountingCommissionBridge::class)->sourcePosted($event, $actor); }
+        if ($event && in_array($event->kind, ['clearing', 'credit_note', 'refund', 'chargeback'], true)) { app(AccountingCommissionBridge::class)->sourcePosted($event, $actor); }app(AccountingPostInvoicePrices::class)->afterPost($journal);
     }
 
     public function adjustmentOverview(int $entity, $enrollments, object $actor): array

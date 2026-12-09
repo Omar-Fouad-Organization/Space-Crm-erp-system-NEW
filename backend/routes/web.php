@@ -15,6 +15,12 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/journals/{journal}/correction', [$c, 'correct'])->whereNumber(['entity', 'journal']);
     Route::get('{entity}/sales/{deal}', [$c, 'sales'])->whereNumber(['entity', 'deal']);
     Route::post('{entity}/sales/{deal}/snapshots', [$c, 'captureSales'])->whereNumber(['entity', 'deal']);
+    Route::get('{entity}/price-reductions/{deal}',[$c,'priceReductions'])->whereNumber(['entity','deal']);
+    Route::post('{entity}/price-reductions/{deal}',[$c,'preparePriceReduction'])->whereNumber(['entity','deal']);
+    Route::post('{entity}/price-reductions/requests/{amendment}/review',[$c,'reviewPriceReduction'])->whereNumber(['entity','amendment']);
+    Route::get('{entity}/future-policies/{deal}',[$c,'futurePolicies'])->whereNumber(['entity','deal']);
+    Route::post('{entity}/future-policies/{deal}',[$c,'prepareFuturePolicy'])->whereNumber(['entity','deal']);
+    Route::post('{entity}/future-policies/requests/{amendment}/review',[$c,'reviewFuturePolicy'])->whereNumber(['entity','amendment']);
     Route::get('{entity}/sales-ledger/{deal}', [$c, 'salesLedger'])->whereNumber(['entity', 'deal']);
     Route::post('{entity}/sales-sources/{kind}', [$c, 'prepareSales'])->whereNumber('entity')->whereIn('kind', ['enrollments', 'invoices', 'clearings', 'allocations', ...\App\Services\AccountingSalesAdjustments::KINDS]);
     Route::post('{entity}/sales-sources/{kind}/{source}/approve', [$c, 'approveSales'])->whereNumber(['entity', 'source'])->whereIn('kind', ['enrollments', 'invoices', 'clearings', 'allocations', ...\App\Services\AccountingSalesAdjustments::KINDS]);
