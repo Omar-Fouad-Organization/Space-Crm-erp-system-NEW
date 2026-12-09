@@ -224,3 +224,13 @@ Permanent bank-transfer reference claims serialize native EGP bank commissions v
 | Replacement after void | Existing salary/correction/return posting rules | Existing corresponding accounts | Original bank claim retained through unique linked alias |
 
 Returns never reduce salary expense or native commissions. Corrections cannot alter employee, month, contract or commission actions. Posted original sources remain immutable.
+
+
+## Historical salary enrollment — 10 December 2026
+
+| Event | Debit | Credit | No replay |
+|---|---|---|---|
+| Reviewed historical unpaid salary enrollment | Original dedicated salary opening liability | Employee salary payable | Prior salary expense, withholding, paid cash and commissions remain untouched |
+| Actual later salary payment | Employee salary payable | Existing bank | Only the remaining enrolled unpaid amount, using original payment controls |
+
+Month authority and opening-line capacity are claimed at independent source approval. Original opening evidence is revalidated before posting. Zero/negative unpaid and mixed opening histories are rejected pending separately reviewed continuity.

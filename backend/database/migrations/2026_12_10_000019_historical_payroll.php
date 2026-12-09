@@ -1,0 +1,14 @@
+<?php
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\{DB,Schema};
+return new class extends Migration {
+    private function replace(bool $up):void{$body=DB::selectOne("SELECT ACTION_STATEMENT AS body FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME='payroll_month_insert'")?->body;$from=$up?"s.kind='run'":"s.kind IN ('run','historical_run')";$to=$up?"s.kind IN ('run','historical_run')":"s.kind='run'";if(!$body||substr_count($body,$from)!==1)throw new RuntimeException('Unexpected payroll month guard');DB::unprepared('DROP TRIGGER payroll_month_insert');DB::unprepared('CREATE TRIGGER payroll_month_insert BEFORE INSERT ON accounting_payroll_months FOR EACH ROW '.str_replace($from,$to,$body));}
+    public function up():void{
+        $body=DB::selectOne("SELECT ACTION_STATEMENT AS body FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME='payroll_month_insert'")?->body;if(!$body||substr_count($body,"s.kind='run'")!==1)throw new RuntimeException('Unexpected payroll month guard; no schema applied');DB::unprepared('CREATE TRIGGER payroll_opening_probe BEFORE DELETE ON accounting_entities FOR EACH ROW BEGIN END');DB::unprepared('DROP TRIGGER payroll_opening_probe');
+        Schema::create('accounting_payroll_openings',function(Blueprint $t){$t->foreignId('operation_id')->primary()->constrained('accounting_operations')->restrictOnDelete();$t->foreignId('opening_line_id')->constrained('accounting_journal_lines')->restrictOnDelete();});
+        DB::unprepared("CREATE TRIGGER payroll_opening_insert BEFORE INSERT ON accounting_payroll_openings FOR EACH ROW BEGIN IF NOT EXISTS(SELECT 1 FROM accounting_operations s JOIN accounting_journal_lines l ON l.id=NEW.opening_line_id JOIN accounting_journals j ON j.id=l.journal_id WHERE s.id=NEW.operation_id AND s.domain='payroll' AND s.kind='historical_run' AND s.status='approved' AND JSON_EXTRACT(s.plan,'$.opening_line_id')=NEW.opening_line_id AND j.entity_id=s.entity_id AND j.source_type='historical_opening' AND j.status='posted') THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Historical salary must retain its original posted opening'; END IF; END");
+        foreach(['UPDATE','DELETE']as$event)DB::unprepared('CREATE TRIGGER payroll_opening_'.strtolower($event).' BEFORE '.$event." ON accounting_payroll_openings FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Retain salary opening enrollment'");$this->replace(true);
+    }
+    public function down():void{if(DB::table('accounting_operations')->where('domain','payroll')->where('kind','historical_run')->exists())throw new RuntimeException('Retain historical salary sources; forward fix only');$this->replace(false);Schema::drop('accounting_payroll_openings');}
+};
