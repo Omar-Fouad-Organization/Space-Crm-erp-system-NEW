@@ -212,3 +212,15 @@ Reviewed additional line forecasts are nonposting planning values. Synthetic cur
 Synthetic native cycle: salary base1,000 + earnings100 - withholding50 = net1,050, paid600 +450. Existing already posted commission payout100 is shown separately. Final salary cost1,100, salary payable0, withholding payable50; original commission cost150 and remaining commission payable50 unchanged. Initial original bank1,000 less original commission100 less salary1,050 gives-150 (zero-funding synthetic test context, not an operational liquidity statement).
 
 Permanent bank-transfer reference claims serialize native EGP bank commissions versus salary sources, including concurrent requests. Rejected commands retain reference evidence; no implicit retry under a new identity. Cash/card/cheque and other native currency behavior is preserved. Statement inclusion never establishes money movement or earns commission; only original independently reviewed actual cash and its GL can be included.
+
+
+## Payroll corrections and returned salary payments — 10 December 2026
+
+| Source | Debit | Credit | Authority |
+|---|---|---|---|
+| Salary correction | Positive salary-expense delta and negative liability deltas | Negative salary-expense delta and positive salary/withholding liability deltas | Complete reviewed target minus current posted revision; balanced delta only |
+| Actual salary return | Original bank | Original salary payable | Actual returned amount bounded by original posted payment less earlier returns |
+| Void unposted source | None | None | Independent approval; original source/journal retained voided |
+| Replacement after void | Existing salary/correction/return posting rules | Existing corresponding accounts | Original bank claim retained through unique linked alias |
+
+Returns never reduce salary expense or native commissions. Corrections cannot alter employee, month, contract or commission actions. Posted original sources remain immutable.

@@ -11,7 +11,7 @@ config(['authorization.enabled' => true, 'accounting.enabled' => true, 'accounti
 $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 config(['accounting.historical_adjustments_enabled'=>true]);
 config(['accounting.historical_amendments_enabled'=>true]);
-config(['accounting.debit_notes_enabled'=>true,'accounting.operations_enabled'=>true,'accounting.payroll_enabled'=>true]);
+config(['accounting.debit_notes_enabled'=>true,'accounting.operations_enabled'=>true,'accounting.payroll_enabled'=>true,'accounting.payroll_adjustments_enabled'=>true]);
 config(['accounting.post_invoice_prices_enabled'=>true,'accounting.prospective_policies_enabled'=>true]);
 $actor = \App\Models\User::findOrFail($input['actor']);
 DB::beginTransaction();

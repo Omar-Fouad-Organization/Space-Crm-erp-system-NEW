@@ -199,3 +199,10 @@ Payroll privacy requires action permissions plus employees.view, employees.salar
 
 
 The completed 9–10 December hardening also enforces the immutable original payroll subject during approval, even if the HR user association later changes. Payroll-linked employee identities cannot be deleted (migration000017 and a scoped friendly CRM validation); unenrolled HR deletion remains available. Supplier-sharing explicitly rejects employee counterparties. No original salary, commission entitlement/rate or legacy financial calculation is rewritten.
+
+
+## Payroll corrections and returned salary payments — 10 December 2026
+
+AccountingPayrollAdjustments reuses AccountingOperations and the existing independent source/journal approval and immutable ledger. Complete target earnings/deduction arrays produce delta entries, never edits to original sources. Per-entity locked current reads serialize revisions and return limits. A stale expected_revision_id conflicts; current revision document/accounting dates bound later correction/settlement dates. Actual posted returns alone restore salary capacity. Approved unposted payments reserve capacity; unposted returns reserve the return limit without creating cash. A reduction below paid plus reserved salary requires actual posted return first. Externally remitted withholding reductions are blocked for reconciliation.
+
+Append-only accounting_payroll_adjustments links each revision/return/void to its permanent month root. accounting_payroll_cash_aliases retains the original unique bank-reference claim with one replacement child per terminal source. Same entity/employee/event/kind and reviewed replacement authority are required; native commission reference fencing remains. Extra payroll_correct/payroll_return grants supplement existing source, HR, entity, employee, exhibition, pay and journal permissions server-side. Affected history requires compatible enabled writers, including replacements; default-off history remains readable.

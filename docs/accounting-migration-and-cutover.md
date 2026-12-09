@@ -150,3 +150,12 @@ Down refuses retained payroll sources OR native cash-reference evidence. New nat
 
 
 Additional migration backend/database/migrations/2026_12_09_000017_payroll_employee_retention.php adds one employee-delete guard without rewriting rows. It retains identities referenced by any payroll evidence, including unposted contracts; down refuses retained payroll sources. The existing employee API returns422 for this condition, while unenrolled employee deletion still returns204. Together payroll migrations add three tables and ten guards; final isolated ERP inventory155tables/137triggers. Apply both migrations in the paused schema-first rehearsal, not just000016.
+
+
+## Payroll corrections and returned salary payments — 10 December 2026
+
+New migration 2026_12_10_000018_payroll_adjustments creates two append-only tables and compatibility triggers, validates trigger privileges and narrowly extends the original salary cash-reference insert guard to salary returns. It performs no operational backfill or rewrite. Rehearsal preserved34 previous projections; paired isolated restore verified157 ERP tables/145 triggers and37 Website tables/0 triggers exactly.
+
+Future authorized sequence: verified restorable backup and matching schema/engine; quiesce payroll writers/workers; keep both payroll activation settings off; apply additive schema first; deploy the complete compatible reader/writer release; rebuild config/restart compatible workers; run isolated smoke and check grants before separately authorizing activation. Previous application can continue unaffected original flows before adjustment history, but must never write affected runs after corrections/returns. Database compatibility guards reject legacy salary payloads on affected runs. Disabling flags preserves history and blocks dependent writes; it does not reverse financial postings.
+
+Rollback before evidence may use the empty down migration, which restores the original trigger clause. Populated down refuses retained evidence: never drop history, restore an old writable application over it, release month/reference claims or overwrite business databases. Quiesce affected writes and forward-fix with compatible readers; restore only through a separately reviewed, consistency-preserving recovery procedure. No actual cutover performed.

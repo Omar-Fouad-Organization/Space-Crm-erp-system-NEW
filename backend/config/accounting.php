@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'payroll_adjustments_enabled'=>env('ACCOUNTING_PAYROLL_ADJUSTMENTS_ENABLED',false),
     'payroll_enabled'=>env('ACCOUNTING_PAYROLL_ENABLED',false),
     'budgets_enabled'=>env('ACCOUNTING_BUDGETS_ENABLED',false),
     'operations_enabled'=>env('ACCOUNTING_OPERATIONS_ENABLED',false),

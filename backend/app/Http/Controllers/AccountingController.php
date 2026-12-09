@@ -9,6 +9,7 @@ class AccountingController extends Controller
 {
     public function budgetReport(int $entity,int $budget,Request $r,\App\Services\AccountingBudgets $s){return response()->json($s->report($entity,$budget,$r->user()));}
     public function operationSource(int $entity,int $operation,Request $r,\App\Services\AccountingOperations $s){return response()->json($s->sourceView($entity,$operation,$r->user()));}
+    public function payrollSummary(Request $request,int $entity,int $run){return response()->json(app(\App\Services\AccountingPayrollAdjustments::class)->summary($entity,$run,$request->user()));}
     public function payrollOptions(Request $request,int $entity){return response()->json(app(\App\Services\AccountingPayroll::class)->options($entity,$request->user()));}
     public function operations(int $entity,string $domain,Request $r,\App\Services\AccountingOperations $s){return response()->json($s->overview($entity,$domain,$r->user(),$r->query()));}
     public function prepareOperation(int $entity,string $domain,string $kind,Request $r,\App\Services\AccountingOperations $s){return response()->json(['id'=>$s->prepare($entity,$domain,$kind,$r->all(),$r->user())],201);}

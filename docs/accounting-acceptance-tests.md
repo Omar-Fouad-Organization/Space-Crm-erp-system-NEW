@@ -212,3 +212,10 @@ Independent process tests in AccountingSalesConcurrencyTest race competing emplo
 
 
 Final boundary checks cover a non-creator original beneficiary after employee-account reassignment, SQL employee retention before any salary-month claim, friendly API422 versus normal unenrolled HR204, employee-own-record roster/options/source denial, and supplier-sharing type separation. The unposted commission test explicitly uses its correct cash month to reach the missing-GL rejection rather than passing on an unrelated month mismatch. Already received original commission recovery100 remains separate from salary net1,050; no second salary deduction, commission event or bank movement is created.
+
+
+## Payroll corrections and returned salary payments — 10 December 2026
+
+Local evidence: 110tests/654assertions financial regression; final payroll21/98; final void/replacement2/6; frontend53 tests, TypeScript/build PASS. Suites overlap; no aggregate unique count claimed. Real MySQL independent-process tests verify single revision approval, bounded competing returns and post replay with one outbox. Final edge coverage includes settled reduction, remitted withholding, chronology, stale drafts, legacy SQL writer rejection, disabled flags, linked replacement permission denial and retained correction/return void links.
+
+Real authenticated Chrome synthetic cycle PASS: posted250 return, corrected net800 then950, unposted150 void/replacement100. Net settled900, remaining50. Original business/run/month/commission hashes unchanged. EN/AR390px fits with no JS errors. Default-off history/read access and disabled affected writes PASS with73 financial/source hashes identical. Migration34 previous projections and paired restore ERP157/145/3206 plus Website37/0/11 PASS. No operational records used, no protections disabled, no new GitHub Actions results claimed.
