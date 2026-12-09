@@ -301,7 +301,7 @@ class AccountingLedger
             if (str_starts_with($j->source_type, 'sales_')) {
                 abort_unless(app(AccountingSalesPosting::class)->enabled(), 503, 'The enrolled sales source is read-only while its posting dependency is disabled.');
                 $amendmentEvent=DB::table('accounting_sales_events')->where('journal_id',$j->id)->first();
-                if($amendmentEvent)abort_unless(app(AccountingProspectivePolicies::class)->enrollmentWritable($amendmentEvent->enrollment_id)&&app(AccountingPostInvoicePrices::class)->writable($amendmentEvent->enrollment_id),503,'Financial amendment continuity is disabled.');
+                if($amendmentEvent)abort_unless(app(AccountingProspectivePolicies::class)->enrollmentWritable($amendmentEvent->enrollment_id)&&app(AccountingDebitNotes::class)->writable($amendmentEvent->enrollment_id)&&app(AccountingPostInvoicePrices::class)->writable($amendmentEvent->enrollment_id),503,'Financial amendment continuity is disabled.');
             }
             if (in_array(substr($j->source_type, 6), AccountingSalesAdjustments::EVENTS, true)) { abort_unless(app(AccountingSalesAdjustments::class)->adjustmentsEnabled(), 503); }
             if ($j->source_type==='sales_chargeback') { abort_unless(app(AccountingChargebacks::class)->available(),503); }

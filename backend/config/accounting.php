@@ -8,6 +8,7 @@ return [
     'source_amendments_enabled' => env('ACCOUNTING_SOURCE_AMENDMENTS_ENABLED', false),
     'chargebacks_enabled' => env('ACCOUNTING_CHARGEBACKS_ENABLED', false),
     'fx_enabled' => env('ACCOUNTING_FX_ENABLED', false),
+    'debit_notes_enabled'=>env('ACCOUNTING_DEBIT_NOTES_ENABLED',false),
     'post_invoice_prices_enabled'=>env('ACCOUNTING_POST_INVOICE_PRICES_ENABLED',false),
     'prospective_policies_enabled'=>env('ACCOUNTING_PROSPECTIVE_POLICIES_ENABLED',false),
     'historical_amendments_enabled' => env('ACCOUNTING_HISTORICAL_AMENDMENTS_ENABLED', false),

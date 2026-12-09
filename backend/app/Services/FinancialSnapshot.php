@@ -67,9 +67,16 @@ class FinancialSnapshot
             }
         }
         $source_projections = array_fill_keys($ids, null);
+        $consideration = array_map(fn($d)=>CommissionMath::cents((string)$d->amount), $deals);
         if (Schema::hasTable('accounting_sales_credit_notes')) {
             $enrollments = DB::table('accounting_sales_enrollments')->whereIn('deal_id', $ids)->where('status', 'approved')->get();
             if ($enrollments->isNotEmpty()) {
+                if (Schema::hasTable('accounting_sales_debit_notes')) {
+                    $supplements=DB::table('accounting_sales_debit_notes as d')->join('accounting_outbox as o','o.journal_id','=','d.journal_id')
+                        ->whereIn('d.enrollment_id',$enrollments->pluck('id'))->where('d.status','issued')
+                        ->selectRaw('d.enrollment_id, SUM(d.gross_minor) AS gross_minor')->groupBy('d.enrollment_id')->pluck('gross_minor','enrollment_id');
+                    foreach($enrollments as $en)$consideration[$en->deal_id]+=(int)($supplements[$en->id]??0);
+                }
                 $sourceCredits = DB::table('accounting_sales_credit_notes as c')->join('accounting_outbox as o', 'o.journal_id', '=', 'c.journal_id')
                     ->whereIn('c.enrollment_id', $enrollments->pluck('id'))->where('c.status', 'issued')->get(['c.enrollment_id', 'c.gross_minor'])->groupBy('enrollment_id');
                 $sourceRefunds = DB::table('accounting_sales_refunds as r')->join('accounting_outbox as o', 'o.journal_id', '=', 'r.journal_id')
@@ -106,6 +113,7 @@ class FinancialSnapshot
                 "corrections",
                 "credits",
                 "source_projections",
+                "consideration",
             ),
         );
     }

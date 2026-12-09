@@ -31,7 +31,7 @@ class AccountingHistoricalCommissions
     }
     public function guard(object $account,?string $kind=null):void
     {
-        app(AccountingProspectivePolicies::class)->guard($account);if(!$this->profile($account->id))return;if($joint=app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
+        $debitEn=DB::table('accounting_sales_enrollments')->where('deal_id',$account->deal_id)->where('status','approved')->value('id');if($debitEn)abort_unless(app(AccountingDebitNotes::class)->writable($debitEn),503);app(AccountingProspectivePolicies::class)->guard($account);if(!$this->profile($account->id))return;if($joint=app(AccountingJointOpening::class)->link($account->id))app(AccountingJointOpening::class)->guard($joint->enrollment_id);
         abort_unless($this->enabled()&&$account->status==='active',503,'The reconciled historical commission authority is unavailable.');
         abort_if(in_array($kind,['offset','attribution','activate','historical_baseline','version'],true),422,'A reconciled commission policy needs a separately reviewed prospective amendment.');
     }

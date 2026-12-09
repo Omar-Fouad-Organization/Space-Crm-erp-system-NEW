@@ -95,3 +95,10 @@ Still separate:pricing on/after the original invoice (including same-day ambigui
 Completed this increment: linked post-invoice price reductions and prospective rate/unearned-pool amendments across joint, cleared-sales and historical-native reconciled accounts; current-price net/VAT ownership, native original lots, payouts, recoveries and GL continuity are preserved.
 
 Not included: price increases/supplementary debit documents; fiscal authority submission or legal invoice approval; changing beneficiary, original GL mapping, accrual method or accounting currency through a rate request; automatic cash refunds or historical entitlement repricing. Existing separately scoped FX, original cutover and correction paths retain their own restrictions. Activation requires a separately reviewed schema-first operational release and verified backups; no production or staging deployment was performed here.
+
+
+## Supplementary debit consideration — 9 December 2026
+
+Closed the additive same-rate EGP post-invoice price-increase accounting gap through linked supplementary debit documents, actual collections/allocations and separately reviewed future commission budget continuity. Existing price reductions now include posted same-rate supplements in their authoritative consideration ceiling; original contract and invoice history remain unchanged.
+
+Still separate: mixed-rate/currency supplementary consideration, replacing the original fiscal invoice or ETA submission/approval, changing beneficiary/original GL mapping/attribution, recognized-revenue/remitted-VAT historical adoption, fully settled or advance-only historical customer opening, historical overpayments, deferred acquisition costs, foreign-currency sales, supplier/asset masters and schedules, payroll/bank automation, posted restatement, comprehensive period-close/statutory certification. This sales correction increment does not claim the entire accounting master brief is complete. Next priority is a separately evidenced settled/advance-only historical customer basis, followed by source recognition/closing and supplier/asset gaps; retain the current default-off operational gates.

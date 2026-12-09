@@ -163,3 +163,16 @@ Example synthetic price:original quote10,260 at10% discount; approved20% discoun
 | Payout / recovery | Existing independent native commands plus explicit GL booking | Original allocation/FIFO and recovery continuity retained |
 
 Unposted linked credits can be voided only through the existing independently approved pending-source amendment workflow, which cancels the linked price request. Posted credits are never deleted or silently reversed. A new financial correction requires its own reviewed source. Whole-sale cancellation remains the existing full-credit workflow; this new targeted price form requires positive reduced consideration.
+
+
+## Supplementary debit consideration — 9 December 2026
+
+| Event | Debit | Credit | Recognition/continuity |
+| --- | --- | --- | --- |
+| Supplementary source preparation/issue | None posted | None posted | Immutable agreement, original invoice link and effective same-rate VAT; independent owner issues a bound journal draft |
+| Supplementary debit journal post | Customer receivable: added gross | Original deferred consideration: added net; VAT payable: added VAT | Enlarges source consideration only; no bank movement, revenue performance or commission accrual |
+| Separately approved future policy | No GL | No GL | Enlarged net less credits sets reviewed ceiling; original earned entitlement is subtracted to freeze the future-only pool |
+| Later original/supplementary clearing and allocation | Existing bank/customer advance controls | Existing customer advance/AR controls | Existing native pending receipt, actual clearing and allocation remain distinct; only clearing earns the reviewed future pool |
+| Original receipt return | Existing explicit chargeback/refund controls | Original bank/control source | Reverses the original receipt lot/rate, never reprices historical cash |
+
+Multiple posted supplements accumulate only once through their bound posted journals. A separately reviewed credit can reduce the combined same-rate invoice consideration, with existing cumulative net/VAT rounding and original allocation-release rules. Unposted supplementary documents can be independently voided and replaced; originals remain. Posted sources cannot be voided or manually reversed through a generic journal.

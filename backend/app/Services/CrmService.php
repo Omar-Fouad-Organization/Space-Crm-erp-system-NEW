@@ -130,7 +130,7 @@ class CrmService
             }
             $data['paid_amount'] = $this->decimal(app(WorkflowService::class)->received($row->id));
             $data['credit_amount']=$this->decimal(app(WorkflowService::class)->credit($row->id));
-            $data['remaining_amount'] = $this->decimal($this->cents($row->amount) - $this->cents($data['credit_amount']??0) - $this->cents($data['paid_amount']));
+            $data['remaining_amount'] = $this->decimal(app(AccountingDebitNotes::class)->gross($row->id) - $this->cents($data['credit_amount']??0) - $this->cents($data['paid_amount']));
         }
         if ($resource === 'payment_schedules') {
             $data['paid_amount'] = $this->decimal(app(WorkflowService::class)->scheduleReceived($row->id));$data['credit_amount']=$this->decimal(app(WorkflowService::class)->scheduleCredit($row->id));
@@ -343,7 +343,7 @@ class CrmService
                 app(CommissionLedger::class)->guardFinancialWrite($deal->id);
         if ($this->cents($data['amount']) <= 0) $this->invalid('amount','Installment must be greater than zero.');
                 $allocated = DB::table('payment_schedules')->where('deal_id',$deal->id)->when($id,fn($q)=>$q->where('id','!=',$id))->sum('amount');
-                if ($this->cents($allocated)+$this->cents($data['amount']) > $this->cents($deal->amount)) $this->invalid('amount','Installments cannot exceed the deal amount.');
+                if ($this->cents($allocated)+$this->cents($data['amount']) > app(AccountingDebitNotes::class)->gross($deal->id)) $this->invalid('amount','Installments cannot exceed the deal amount.');
                 if ($id) {
                     if ($data['deal_id'] != $before->deal_id) $this->invalid('deal_id','An installment cannot be moved to another deal.');
                     $paid = $this->decimal(app(WorkflowService::class)->scheduleReceived($id));
@@ -354,17 +354,18 @@ class CrmService
                 $schedule = DB::table('payment_schedules')->where('id',$data['payment_schedule_id'])->lockForUpdate()->first();
                 $deal = DB::table('deals')->where('id',$schedule->deal_id)->lockForUpdate()->first();
                 app(CommissionLedger::class)->guardFinancialWrite($deal->id);
+                app(AccountingDebitNotes::class)->guardCash($deal->id,$data['paid_date']);
                 if ($deal->status !== 'closed_won') $this->invalid('payment_schedule_id','Close the deal as won before receiving payment.');
                 if ($id && $before->payment_schedule_id != $data['payment_schedule_id']) $this->invalid('payment_schedule_id','A payment cannot be moved to another installment.');
                 if (app(CommissionLedger::class)->enabled()) {
                     $current = app(CommissionLedger::class)->cash($deal->id);
                     $currentSchedule = app(CommissionLedger::class)->scheduleCash($schedule->id);
-                    if ($current['net'] + $this->cents($data['amount']) > $this->cents($deal->amount) - $current['credits']
+                    if ($current['net'] + $this->cents($data['amount']) > app(AccountingDebitNotes::class)->gross($deal->id) - $current['credits']
                         || $currentSchedule['net'] + $this->cents($data['amount']) > $this->cents($schedule->amount) - $currentSchedule['credits']) $this->invalid('amount', 'Receipt exceeds the current locked net balance.');
                 }
                 $paid = $this->decimal(app(WorkflowService::class)->scheduleReceived($schedule->id));
                 if($id) $this->invalid('amount','Receipts are immutable. Request a reversal and record a corrected receipt.');
-                if(app(WorkflowService::class)->received($deal->id)+$this->cents($data['amount'])>$this->cents($deal->amount)-app(WorkflowService::class)->credit($deal->id)) $this->invalid('amount','Payment exceeds the net deal balance after credit notes.');
+                if(app(WorkflowService::class)->received($deal->id)+$this->cents($data['amount'])>app(AccountingDebitNotes::class)->gross($deal->id)-app(WorkflowService::class)->credit($deal->id)) $this->invalid('amount','Payment exceeds the net deal balance after credit notes.');
                 if ($this->cents($data['amount']) <= 0 || $this->cents($paid)+$this->cents($data['amount']) > $this->cents($schedule->amount)-app(WorkflowService::class)->scheduleCredit($schedule->id)) $this->invalid('amount','Payment must be positive and cannot exceed the installment balance.');
 
             }

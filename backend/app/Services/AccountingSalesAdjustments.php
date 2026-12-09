@@ -9,12 +9,12 @@ use Illuminate\Support\Facades\Validator;
 
 class AccountingSalesAdjustments extends AccountingSalesPosting
 {
-    public const KINDS = ['chargebacks', 'credit_notes', 'refund_authorizations', 'refunds', 'commission_profiles', 'commission_posts'];
-    public const EVENTS = ['chargeback', 'credit_note', 'refund_authorization', 'refund', 'commission_post'];
-    private const TABLES = ['chargebacks'=>'accounting_sales_chargebacks', 'credit_notes' => 'accounting_sales_credit_notes', 'refund_authorizations' => 'accounting_refund_authorizations',
+    public const KINDS = ['debit_notes', 'chargebacks', 'credit_notes', 'refund_authorizations', 'refunds', 'commission_profiles', 'commission_posts'];
+    public const EVENTS = ['debit_note', 'chargeback', 'credit_note', 'refund_authorization', 'refund', 'commission_post'];
+    private const TABLES = ['debit_notes'=>'accounting_sales_debit_notes', 'chargebacks'=>'accounting_sales_chargebacks', 'credit_notes' => 'accounting_sales_credit_notes', 'refund_authorizations' => 'accounting_refund_authorizations',
         'refunds' => 'accounting_sales_refunds', 'commission_profiles' => 'accounting_sales_commission_profiles', 'commission_posts' => 'accounting_commission_posts'];
-    private const FINAL = ['chargebacks'=>'confirmed', 'credit_notes' => 'issued', 'refund_authorizations' => 'approved', 'refunds' => 'confirmed', 'commission_profiles' => 'approved', 'commission_posts' => 'approved'];
-    private const EVENT = ['chargebacks'=>'chargeback', 'credit_notes' => 'credit_note', 'refund_authorizations' => 'refund_authorization', 'refunds' => 'refund', 'commission_posts' => 'commission_post'];
+    private const FINAL = ['debit_notes'=>'issued', 'chargebacks'=>'confirmed', 'credit_notes' => 'issued', 'refund_authorizations' => 'approved', 'refunds' => 'confirmed', 'commission_profiles' => 'approved', 'commission_posts' => 'approved'];
+    private const EVENT = ['debit_notes'=>'debit_note', 'chargebacks'=>'chargeback', 'credit_notes' => 'credit_note', 'refund_authorizations' => 'refund_authorization', 'refunds' => 'refund', 'commission_posts' => 'commission_post'];
 
     public function adjustmentsEnabled(): bool { return $this->enabled() && config('accounting.sales_adjustments_enabled') && Schema::hasTable('accounting_sales_credit_notes'); }
 
@@ -122,10 +122,11 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         $allocations = DB::table('accounting_sales_allocations')->where('invoice_id', $invoiceId)->where('status', 'approved')->orderByDesc('id')->lockForUpdate()->get();
         foreach ($allocations as $a) { abort_unless($this->postedSource('allocation', $a->id), 422, 'Resolve pending allocation postings before issuing a credit.'); }
         $credited = (int) $prior->sum('gross_minor');
-        abort_unless($amount > 0 && $credited + $amount <= $invoice->gross_minor, 422, 'Credit exceeds the original invoice consideration.');
-        $targetNet = CommissionMath::proportion((int) $invoice->net_minor, $credited + $amount, (int) $invoice->gross_minor);
+        abort_unless($amount > 0 && $credited + $amount <= $invoice->gross_minor + app(AccountingDebitNotes::class)->additions($en->id)['gross'], 422, 'Credit exceeds the original invoice consideration.');
+        $extra=app(AccountingDebitNotes::class)->additions($en->id);$effectiveGross=(int)$invoice->gross_minor+$extra['gross'];$effectiveNet=(int)$invoice->net_minor+$extra['net'];
+        $targetNet = CommissionMath::proportion($effectiveNet, $credited + $amount, $effectiveGross);
         $net = $targetNet - (int) $prior->sum('net_minor'); $vat = $amount - $net;
-        $ar = min($amount, max(0, (int) $invoice->gross_minor - (int) $allocations->sum('gross_minor') + app(AccountingChargebacks::class)->released('invoice_id',$invoiceId) - (int) $prior->sum('to_ar_minor')));
+        $ar = min($amount, max(0, $effectiveGross - (int) $allocations->sum('gross_minor') + app(AccountingChargebacks::class)->released('invoice_id',$invoiceId) - (int) $prior->sum('to_ar_minor')));
         $advance = $amount - $ar; $left = $advance; $releases = [];
         foreach ($allocations as $a) {
             $used = (int) DB::table('accounting_credit_releases as r')->join('accounting_sales_credit_notes as c', 'c.id', '=', 'r.credit_note_id')->where('r.allocation_id', $a->id)->where('c.status', 'issued')->lockForUpdate()->get(['r.gross_minor'])->sum('gross_minor');
@@ -169,6 +170,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         if ($kind !== 'commission_profiles') { $rules += ['period_id' => 'required|integer', 'policy_id' => 'required|integer', 'document_date' => 'required|date_format:Y-m-d', 'accounting_date' => 'required|date_format:Y-m-d|after_or_equal:document_date']; }
         $rules += match ($kind) {
             'chargebacks' => ['clearing_id'=>'required|integer','amount'=>'required|string','fee_amount'=>'required|string','fee_account_id'=>'nullable|integer','reversed_on'=>'required|date_format:Y-m-d','reversal_reference'=>'required|string|min:8|max:191','evidence_reference'=>'required|string|min:12|max:4000'],
+            'debit_notes'=>['debit_reference'=>'required|string|min:8|max:191','invoice_id'=>'required|integer','tax_version_id'=>'required|integer','amount'=>'required|string','evidence_reference'=>'required|string|min:12|max:2000'],
             'credit_notes' => ['invoice_id' => 'required|integer', 'amount' => 'required|string'],
             'refund_authorizations' => ['clearing_id' => 'required|integer', 'amount' => 'required|string', 'refund_account_id' => 'required|integer'],
             'refunds' => ['authorization_id' => 'required|integer', 'amount' => 'required|string', 'executed_on' => 'required|date_format:Y-m-d', 'execution_reference' => 'required|string|min:8|max:191', 'evidence_reference' => 'required|string|min:12|max:4000'],
@@ -178,14 +180,16 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         abort_if(array_diff(array_keys($input), array_keys($rules)), 422, 'Unsupported adjustment fields.');
         $v = Validator::make($input, $rules)->validate(); $hash = $this->digest(['actor' => $actor->id, 'request' => $v]);
         return DB::transaction(function () use ($entity, $kind, $v, $hash, $actor) {
-            $this->lock($entity, $actor, 'prepare'); $en = $this->enrollment($entity, $v['enrollment_id'], $actor);app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind);
+            $this->lock($entity, $actor, 'prepare'); $en = $this->enrollment($entity, $v['enrollment_id'], $actor);
             if (str_starts_with($kind, 'commission_')) { $this->commissionAccess($en, $actor); }
             if ($kind === 'commission_posts') { $this->commissionAuthority($en); }
             $old = DB::table(self::TABLES[$kind])->where('entity_id', $entity)->where('command_key', $v['command_key'])->lockForUpdate()->first();
             if ($old) { abort_unless(hash_equals($old->request_sha256, $hash), 409, 'Command key already belongs to another adjustment.'); return $old->id; }
+            app(AccountingPostInvoicePrices::class)->guardMutation($en->id,$kind);
             $data = $v; if (isset($data['amount'])) { $data['gross_minor'] = AccountingLedger::minor($data['amount']); unset($data['amount']); }
             if ($kind !== 'commission_profiles') { $this->dates($entity, $v); abort_unless($v['accounting_date'] >= $en->starts_on, 422); }
-            if ($kind === 'chargebacks') { $data['fee_minor']=AccountingLedger::minor($data['fee_amount']);unset($data['fee_amount']);$data['fee_account_id']=$data['fee_minor']>0?($data['fee_account_id']??null):null;$data += app(AccountingChargebacks::class)->plan($entity,$en,(object)$data,$actor); }
+            if ($kind==='debit_notes') { $data+=app(AccountingDebitNotes::class)->plan($entity,$en,(object)$data,$actor); }
+            elseif ($kind === 'chargebacks') { $data['fee_minor']=AccountingLedger::minor($data['fee_amount']);unset($data['fee_amount']);$data['fee_account_id']=$data['fee_minor']>0?($data['fee_account_id']??null):null;$data += app(AccountingChargebacks::class)->plan($entity,$en,(object)$data,$actor); }
             elseif ($kind === 'credit_notes') {
                 $invoice = $this->row('invoices', $entity, $v['invoice_id'], $actor);
                 abort_unless($v['document_date'] >= $invoice->document_date && $v['accounting_date'] >= $invoice->accounting_date, 422, 'Credit dates cannot precede the original invoice.');
@@ -217,7 +221,8 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             if ($r->status === self::FINAL[$kind]) { return $kind === 'commission_profiles' ? $r->id : $r->journal_id; }
             abort_unless($r->status === 'draft', 409); $extra = [];
             if ($kind !== 'commission_profiles') { $this->dates($entity, $r); abort_unless($r->document_date <= now('Africa/Cairo')->toDateString(), 422, 'A future request is not an issued or executed financial event.'); }
-            if ($kind === 'chargebacks') { $plan=app(AccountingChargebacks::class)->plan($entity,$en,$r,$actor);abort_unless($plan['to_ar_minor']===$r->to_ar_minor && $plan['to_advance_minor']===$r->to_advance_minor && $this->digest(json_decode($plan['release_snapshot'],true))===$this->digest(json_decode($r->release_snapshot,true)),409,'Original reversal capacity changed.'); }
+            if ($kind==='debit_notes') { abort_unless((int)$e->finance_owner_id===(int)$actor->id,403,'The independent finance owner issues supplementary consideration.');$plan=app(AccountingDebitNotes::class)->plan($entity,$en,$r,$actor);foreach($plan as $key=>$value)abort_unless((int)$r->$key===$value,409); }
+            elseif ($kind === 'chargebacks') { $plan=app(AccountingChargebacks::class)->plan($entity,$en,$r,$actor);abort_unless($plan['to_ar_minor']===$r->to_ar_minor && $plan['to_advance_minor']===$r->to_advance_minor && $this->digest(json_decode($plan['release_snapshot'],true))===$this->digest(json_decode($r->release_snapshot,true)),409,'Original reversal capacity changed.'); }
             elseif ($kind === 'credit_notes') {
                 $plan = $this->creditPlan($entity, $en, $r->invoice_id, $r->gross_minor, $actor);
                 foreach (['net_minor', 'vat_minor', 'to_ar_minor', 'to_advance_minor'] as $key) { abort_unless((int) $r->$key === $plan[$key], 409, 'Credit capacity changed; prepare a new snapshot.'); }
@@ -250,7 +255,8 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     private function adjustmentPlan(int $entity, string $kind, object $r, object $en): array
     {
         $lines = []; $add = function ($account, $debit, $credit) use (&$lines) { if ($debit || $credit) { $lines[] = ['account_id' => (int) $account, 'debit' => CommissionMath::money((int) $debit), 'credit' => CommissionMath::money((int) $credit)]; } };
-        if ($kind === 'chargeback') { $add($en->receivable_account_id,$r->to_ar_minor,0);$add($en->liability_account_id,$r->to_advance_minor,0);$add($r->fee_account_id,$r->fee_minor,0);$add($en->bank_account_id,0,$r->gross_minor+$r->fee_minor); }
+        if ($kind==='debit_note') { $add($en->receivable_account_id,$r->gross_minor,0);$add($en->liability_account_id,0,$r->net_minor);$add($en->tax_account_id,0,$r->vat_minor); }
+        elseif ($kind === 'chargeback') { $add($en->receivable_account_id,$r->to_ar_minor,0);$add($en->liability_account_id,$r->to_advance_minor,0);$add($r->fee_account_id,$r->fee_minor,0);$add($en->bank_account_id,0,$r->gross_minor+$r->fee_minor); }
         elseif ($kind === 'credit_note') {
             $add($en->liability_account_id, $r->net_minor, 0); $add($en->tax_account_id, $r->vat_minor, 0);
             $add($en->receivable_account_id, 0, $r->to_ar_minor); $add($en->liability_account_id, 0, $r->to_advance_minor);
@@ -269,11 +275,13 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     public function beforeAdjustmentPost(object $journal, object $event, object $actor): void
     {
         abort_unless($this->adjustmentsEnabled(), 503, 'Adjustment posting dependency is disabled.');
+        if($event->kind==='debit_note')abort_unless(app(AccountingDebitNotes::class)->available(),503);
         if ($event->kind==='chargeback') { abort_unless(app(AccountingChargebacks::class)->available(),503,'Chargeback posting is disabled.'); }
         $kind = array_search($event->kind, self::EVENT, true); $en = $this->enrollment($journal->entity_id, $event->enrollment_id, $actor);
         if ($kind === 'commission_posts') { $this->commissionAccess($en, $actor); $this->commissionAuthority($en); }
         $r = $this->adjustmentRow($kind, $journal->entity_id, $event->source_id, $actor);
         abort_unless($r->status === self::FINAL[$kind] && (int) $r->journal_id === (int) $journal->id, 422);
+        if($kind==='debit_notes')app(AccountingDebitNotes::class)->plan($journal->entity_id,$en,$r,$actor);
         $plan = $this->adjustmentPlan($journal->entity_id, $event->kind, $r, $en);
         abort_unless(hash_equals($event->payload_sha256, $this->digest($plan)), 409, 'Adjustment evidence changed.');
         foreach (['period_id', 'policy_id', 'document_date', 'accounting_date', 'exhibition_id', 'source_reference', 'description'] as $field) { abort_unless((string) $journal->$field === (string) $plan[$field], 409); }
@@ -303,7 +311,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
     public function adjustmentOverview(int $entity, $enrollments, object $actor): array
     {
         if (!Schema::hasTable('accounting_sales_credit_notes')) { return ['adjustments_enabled' => false]; }
-        $result = ['adjustments_enabled' => $this->adjustmentsEnabled(), 'chargebacks_enabled'=>app(AccountingChargebacks::class)->available()];
+        $result = ['adjustments_enabled' => $this->adjustmentsEnabled(), 'debit_notes_enabled'=>app(AccountingDebitNotes::class)->available(), 'chargebacks_enabled'=>app(AccountingChargebacks::class)->available()];
         $original=Schema::hasTable('accounting_customer_opening_adjustments')?DB::table('accounting_customer_opening_adjustments')->where('entity_id',$entity)->whereIn('enrollment_id',$enrollments->pluck('id'))->get():collect();
         $commissionDeals = app(PermissionPolicy::class)->allows('commissions.view', $actor)
             ? app(CommissionAccess::class)->commissions($actor)->pluck('deal_id') : collect();

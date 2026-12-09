@@ -193,11 +193,12 @@ class AccountingSalesPosting
 
     private function clearingLimits(int $entity, object $en, object $c, object $actor): void
     {
+        app(AccountingDebitNotes::class)->guardCash($en->deal_id,$c->cleared_on);
         $invoice = $this->scoped(DB::table('accounting_sales_invoices')->where('entity_id', $entity)->where('enrollment_id', $en->id)->where('status', 'issued'), $actor)->lockForUpdate()->first();
         abort_unless($invoice && $this->postedSource('invoice', $invoice->id) && $c->accounting_date >= $invoice->accounting_date, 422, 'This first stream clears funds only after its issued invoice is posted.');
         $confirmed = DB::table('accounting_sales_clearings')->where('enrollment_id', $en->id)->where('status', 'confirmed')->lockForUpdate()->get();
         abort_if($confirmed->contains('payment_id', $c->payment_id), 409, 'This recorded payment is already cleared.');
-        abort_unless($c->gross_minor > 0 && $confirmed->sum('gross_minor') - app(AccountingSalesAdjustments::class)->postedRefunds($en->id) + $c->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCredits($en->id), 422, 'Cleared funds exceed the issued contract; overpayments require a separately reviewed stream.');
+        abort_unless($c->gross_minor > 0 && $confirmed->sum('gross_minor') - app(AccountingSalesAdjustments::class)->postedRefunds($en->id) + $c->gross_minor <= $invoice->gross_minor + app(AccountingDebitNotes::class)->additions($en->id)['gross'] - app(AccountingSalesAdjustments::class)->reservedCredits($en->id), 422, 'Cleared funds exceed the issued contract; overpayments require a separately reviewed stream.');
     }
 
     private function allocationLimits(int $entity, object $en, object $a, object $actor): void
@@ -207,7 +208,7 @@ class AccountingSalesPosting
             && $invoice->status === 'issued' && $receipt->status === 'confirmed' && $this->postedSource('invoice', $invoice->id)
             && $this->postedSource('clearing', $receipt->id) && $a->accounting_date >= max($invoice->accounting_date, $receipt->accounting_date), 422, 'Allocate posted sources for the same enrollment, client, exhibition and currency.');
         $reserved = DB::table('accounting_sales_allocations')->where('enrollment_id', $en->id)->where('status', 'approved')->lockForUpdate()->get();
-        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor - app(AccountingSalesAdjustments::class)->reservedCreditAr($en->id) + app(AccountingChargebacks::class)->released('invoice_id',$invoice->id)
+        abort_unless($reserved->where('invoice_id', $invoice->id)->sum('gross_minor') + $a->gross_minor <= $invoice->gross_minor + app(AccountingDebitNotes::class)->additions($en->id)['gross'] - app(AccountingSalesAdjustments::class)->reservedCreditAr($en->id) + app(AccountingChargebacks::class)->released('invoice_id',$invoice->id)
             && $reserved->where('clearing_id', $receipt->id)->sum('gross_minor') + $a->gross_minor <= $receipt->gross_minor + app(AccountingSalesAdjustments::class)->releasedAdvance($receipt->id) + app(AccountingChargebacks::class)->released('clearing_id',$receipt->id) - app(AccountingSalesAdjustments::class)->reservedRefunds($receipt->id), 422, 'Allocation exceeds the unallocated receipt or outstanding invoice. Approved pending postings also reserve their allocation.');
     }
 
@@ -307,7 +308,7 @@ class AccountingSalesPosting
         if (!Schema::hasTable('accounting_sales_events')) { return ['enabled' => false]; }
         $en = $this->scoped(DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('deal_id', $deal), $actor)->orderByDesc('id')->get();
         $historical=$en->contains(fn($r)=>app(AccountingCustomerOpening::class)->adoption($r->id)!==null);
-        $joint=$en->contains(fn($r)=>app(AccountingJointOpening::class)->enrollment($r->id)!==null);$adjusted=$en->contains(fn($r)=>!app(AccountingOpeningAdjustments::class)->writable($r->id));$amended=$en->contains(fn($r)=>!app(AccountingProspectivePolicies::class)->enrollmentWritable($r->id)||!app(AccountingPostInvoicePrices::class)->writable($r->id));$write=!$amended&&!$adjusted&&$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available())&&(!$joint||app(AccountingJointOpening::class)->enabled());
+        $joint=$en->contains(fn($r)=>app(AccountingJointOpening::class)->enrollment($r->id)!==null);$adjusted=$en->contains(fn($r)=>!app(AccountingOpeningAdjustments::class)->writable($r->id));$amended=$en->contains(fn($r)=>!app(AccountingDebitNotes::class)->writable($r->id)||!app(AccountingProspectivePolicies::class)->enrollmentWritable($r->id)||!app(AccountingPostInvoicePrices::class)->writable($r->id));$write=!$amended&&!$adjusted&&$this->enabled()&&(!$historical||app(AccountingCustomerOpening::class)->available())&&(!$joint||app(AccountingJointOpening::class)->enabled());
         $result = ['historical_customer'=>$historical,'enabled' => true, 'write_enabled' => $write, 'gl_posting_enabled' => (bool) config('accounting.posting_enabled'), 'enrollments' => $en];
         foreach (['invoices', 'clearings', 'allocations'] as $kind) {
             $result[$kind] = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity)->whereIn('enrollment_id', $en->pluck('id')), $actor)->orderByDesc('id')->get();
@@ -334,8 +335,10 @@ class AccountingSalesPosting
                     $refund = $kind === 'clearings' ? $adjustments->executedForClearing($r->id) : 0;
                     $reservedRefund = $kind === 'clearings' ? $adjustments->reservedRefunds($r->id) : 0;
                     $reopened=app(AccountingChargebacks::class)->released($kind==='invoices'?'invoice_id':'clearing_id',$r->id);
-                    $r->remaining_minor = $reopened + (int) $r->gross_minor - $posted - $creditAr + $release - $refund;
-                    $r->available_minor = $reopened + (int) $r->gross_minor - $reserved - ($kind === 'invoices' ? $adjustments->reservedCreditAr($r->enrollment_id) : 0) + $release - $reservedRefund;
+                    $supplement=$kind==='invoices'?app(AccountingDebitNotes::class)->additions($r->enrollment_id)['gross']:0;
+                    $r->supplementary_gross_minor=$supplement;
+                    $r->remaining_minor = $supplement + $reopened + (int) $r->gross_minor - $posted - $creditAr + $release - $refund;
+                    $r->available_minor = $supplement + $reopened + (int) $r->gross_minor - $reserved - ($kind === 'invoices' ? $adjustments->reservedCreditAr($r->enrollment_id) : 0) + $release - $reservedRefund;
                 }
             }
         }

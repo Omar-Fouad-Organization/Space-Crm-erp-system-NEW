@@ -7,9 +7,9 @@ use Illuminate\Support\Str;
 /** Two-person cancellation/replacement of unposted sources, never a posted GL reversal. */
 class AccountingSourceAmendments extends AccountingSalesPosting
 {
-    public const TABLES = ['chargebacks'=>'accounting_sales_chargebacks', 'invoices'=>'accounting_sales_invoices','clearings'=>'accounting_sales_clearings','allocations'=>'accounting_sales_allocations',
+    public const TABLES = ['debit_notes'=>'accounting_sales_debit_notes', 'chargebacks'=>'accounting_sales_chargebacks', 'invoices'=>'accounting_sales_invoices','clearings'=>'accounting_sales_clearings','allocations'=>'accounting_sales_allocations',
         'credit_notes'=>'accounting_sales_credit_notes','refund_authorizations'=>'accounting_refund_authorizations','refunds'=>'accounting_sales_refunds','commission_posts'=>'accounting_commission_posts'];
-    private const FIELDS = ['chargebacks'=>['clearing_id','amount','fee_amount','fee_account_id','reversed_on','reversal_reference','evidence_reference'], 'invoices'=>['crm_invoice_id','tax_version_id'],'clearings'=>['payment_id','cleared_on','clearing_reference','evidence_reference'],
+    private const FIELDS = ['debit_notes'=>['debit_reference','invoice_id','tax_version_id','amount','evidence_reference'], 'chargebacks'=>['clearing_id','amount','fee_amount','fee_account_id','reversed_on','reversal_reference','evidence_reference'], 'invoices'=>['crm_invoice_id','tax_version_id'],'clearings'=>['payment_id','cleared_on','clearing_reference','evidence_reference'],
         'allocations'=>['invoice_id','clearing_id','amount'],'credit_notes'=>['invoice_id','amount'],'refund_authorizations'=>['clearing_id','amount','refund_account_id'],
         'refunds'=>['authorization_id','amount','executed_on','execution_reference','evidence_reference'],'commission_posts'=>['effect_id']];
     public function available(): bool { return config('accounting.source_amendments_enabled') && app(AccountingSalesAdjustments::class)->adjustmentsEnabled() && Schema::hasTable('accounting_source_amendments'); }
@@ -24,7 +24,7 @@ class AccountingSourceAmendments extends AccountingSalesPosting
     }
     private function journal(int $entity,string $kind,int $source): ?object
     {
-        $eventKind=['chargebacks'=>'chargeback','invoices'=>'invoice','clearings'=>'clearing','allocations'=>'allocation','credit_notes'=>'credit_note','refund_authorizations'=>'refund_authorization','refunds'=>'refund','commission_posts'=>'commission_post'][$kind];
+        $eventKind=['debit_notes'=>'debit_note','chargebacks'=>'chargeback','invoices'=>'invoice','clearings'=>'clearing','allocations'=>'allocation','credit_notes'=>'credit_note','refund_authorizations'=>'refund_authorization','refunds'=>'refund','commission_posts'=>'commission_post'][$kind];
         $event=DB::table('accounting_sales_events')->where('entity_id',$entity)->where('kind',$eventKind)->where('source_id',$source)->first();
         $journal=$event?->journal_id??app(AccountingCustomerOpening::class)->journal($eventKind,$source);return $journal?DB::table('accounting_journals')->where('id',$journal)->lockForUpdate()->first():null;
     }

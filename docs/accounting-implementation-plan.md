@@ -89,3 +89,10 @@ Keep PRs Draft/unmerged and operational gates off. Deploy schema first under clo
 This increment is complete only after the targeted financial suite, real concurrency workers, native browser lifecycle, RTL/mobile checks, default-off read/write checks and isolated dump/restore verification pass. Keep code in the existing Draft accounting branch; no merge/deployment or commercial activation. Review boundaries: (1) additive schema/feature gates and immutable request services; (2) native accounting/commission integration and server permissions; (3) existing-style embedded cards; (4) synthetic fixtures, concurrency/failure tests and evidence documentation.
 
 Subsequent work needs independent authorization and scope: increased-price debit documents and any legal fiscal submission, original policy basis/beneficiary/GL mapping changes, and operational activation. Do not infer activation from local tests.
+
+
+## Supplementary debit consideration — 9 December 2026
+
+Completed increment boundaries: (1) additive supplementary source schema and immutable evidence; (2) reused source/journal/control and pending-void lifecycle; (3) posted capacity/credit and separately reviewed native future-policy integration; (4) existing-style bilingual card/dialog, privacy and batched read projections; (5) isolated monetary, concurrency, failure/gate, browser and exact dump/restore checks. Keep existing PRs Draft/unmerged and operational flags off.
+
+Continue the accounting master brief through distinct reviewed bases rather than weakening current eligibility: settled/advance-only historical customer ownership; recognized performance/VAT history; supplier/asset schedules and full closing/statutory integrations. No automatic operational enablement follows from local test success.
