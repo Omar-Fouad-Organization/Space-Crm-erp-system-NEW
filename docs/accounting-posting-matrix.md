@@ -239,3 +239,8 @@ Month authority and opening-line capacity are claimed at independent source appr
 ## Zero-closing historical salary — 10 December 2026
 
 Independently approved historical_zero: **no debit, no credit, no journal/outbox**. Retain the actual posted opening and employee/month schedule evidence; claim the month once. Prior gross/deductions/paid salary are nonposting facts. Exact zero payable and zero recoverable are checked separately; no overpayment netting. Do not fabricate a zero employee-control line or recreate commission/cash evidence.
+
+
+## Bank reconciliation — 10 December 2026
+
+Import, match, release, independent approval and retained revision are **nonposting**: no debit/credit/journal/cash/commission effect. Exact existing posted bank lines and outbox evidence are referenced. A signed overdraft closing is statement evidence, not an inferred borrowing reclassification. Missing bank movements must originate in their existing reviewed source workflow, never a reconciliation balancing plug.

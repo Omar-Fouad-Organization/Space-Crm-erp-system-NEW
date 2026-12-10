@@ -7,6 +7,12 @@ use Illuminate\Http\Request;
 
 class AccountingController extends Controller
 {
+    public function bankOverview(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->overview($entity,$r->user()));}
+    public function bankDetail(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->detail($entity,$statement,$r->user()));}
+    public function bankPrepare(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function bankMatch(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json(['id'=>$s->match($entity,$statement,$r->all(),$r->user())],201);}
+    public function bankRelease(int $entity,int $statement,int $match,Request $r,\App\Services\AccountingBankReconciliation $s){$s->release($entity,$statement,$match,$r->all(),$r->user());return response()->noContent();}
+    public function bankReview(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){$s->review($entity,$statement,$r->all(),$r->user());return response()->noContent();}
     public function budgetReport(int $entity,int $budget,Request $r,\App\Services\AccountingBudgets $s){return response()->json($s->report($entity,$budget,$r->user()));}
     public function operationSource(int $entity,int $operation,Request $r,\App\Services\AccountingOperations $s){return response()->json($s->sourceView($entity,$operation,$r->user()));}
     public function payrollSummary(Request $request,int $entity,int $run){return response()->json(app(\App\Services\AccountingPayrollAdjustments::class)->summary($entity,$run,$request->user()));}

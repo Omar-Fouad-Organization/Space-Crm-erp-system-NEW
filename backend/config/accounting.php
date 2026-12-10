@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'bank_reconciliation_enabled'=>env('ACCOUNTING_BANK_RECONCILIATION_ENABLED',false),
     'payroll_adjustments_enabled'=>env('ACCOUNTING_PAYROLL_ADJUSTMENTS_ENABLED',false),
     'historical_payroll_enabled'=>env('ACCOUNTING_HISTORICAL_PAYROLL_ENABLED',false),
     'payroll_enabled'=>env('ACCOUNTING_PAYROLL_ENABLED',false),

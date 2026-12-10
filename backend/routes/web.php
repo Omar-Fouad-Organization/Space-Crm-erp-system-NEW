@@ -6,6 +6,12 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
+    Route::get('{entity}/bank-statements',[$c,'bankOverview'])->whereNumber('entity');
+    Route::get('{entity}/bank-statements/{statement}',[$c,'bankDetail'])->whereNumber(['entity','statement']);
+    Route::post('{entity}/bank-statements',[$c,'bankPrepare'])->whereNumber('entity');
+    Route::post('{entity}/bank-statements/{statement}/matches',[$c,'bankMatch'])->whereNumber(['entity','statement']);
+    Route::post('{entity}/bank-statements/{statement}/matches/{match}/release',[$c,'bankRelease'])->whereNumber(['entity','statement','match']);
+    Route::post('{entity}/bank-statements/{statement}/review',[$c,'bankReview'])->whereNumber(['entity','statement']);
     Route::get('{entity}/payroll-summary/{run}',[$c,'payrollSummary'])->whereNumber(['entity','run']);
     Route::get('{entity}/payroll-options',[$c,'payrollOptions'])->whereNumber('entity');
     Route::get('{entity}/budget-reports/{budget}',[$c,'budgetReport'])->whereNumber(['entity','budget']);
