@@ -52,6 +52,10 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/journals', [$c, 'draft'])->whereNumber('entity');
     Route::get('{entity}/journals/{journal}', [$c, 'journal'])->whereNumber(['entity', 'journal']);
     Route::post('{entity}/journals/{journal}/{action}', [$c, 'transition'])->whereNumber(['entity', 'journal'])->whereIn('action', ['submit', 'approve', 'post']);
+    Route::get('{entity}/periods/{period}/readiness',[$c,'closeReadiness'])->whereNumber(['entity','period']);
+    Route::get('{entity}/statements.csv',[$c,'statementsCsv'])->whereNumber('entity');
+    Route::get('{entity}/statements',[$c,'statements'])->whereNumber('entity');
+    Route::get('{entity}/general-ledger',[$c,'generalLedger'])->whereNumber('entity');
     Route::get('{entity}/trial-balance', [$c, 'trialBalance'])->whereNumber('entity');
     Route::post('{entity}/periods/{period}/posting-lock', [$c, 'period'])->whereNumber(['entity', 'period']);
     Route::post('{entity}/journals/{journal}/reversal', [$c, 'reverse'])->whereNumber(['entity', 'journal']);

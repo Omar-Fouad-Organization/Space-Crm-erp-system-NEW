@@ -50,3 +50,9 @@ export async function exportCsv<T extends object>(name: string, rows: T[], colum
   const a = document.createElement('a'); a.href = url; a.download = `${name}.csv`; a.click(); URL.revokeObjectURL(url);
   } catch(error) { toast({title:'Export unavailable',description:(error as Error).message,variant:'destructive'}); }
 }
+
+export async function apiDownload(path:string,filename:string):Promise<void> {
+ const response=await fetch(`/api/${path}`,{credentials:'same-origin',headers:{Accept:'text/csv'}});
+ if(!response.ok){if(response.status===401)window.dispatchEvent(new Event('crm-signed-out'));const body=await response.json().catch(()=>({message:'Download failed.'}));throw new ApiError(body.message||'Download failed.',response.status);}
+ const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}

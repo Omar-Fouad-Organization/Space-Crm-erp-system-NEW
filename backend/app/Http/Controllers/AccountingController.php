@@ -140,6 +140,10 @@ class AccountingController extends Controller
         return response()->json($ledger->journal($entity, $journal, $request->user()));
     }
 
+    public function closeReadiness(int $entity,int $period,Request $r,\App\Services\AccountingCloseReadiness $s){return response()->json($s->report($entity,$period,$r->user()));}
+    public function statementsCsv(int $entity,Request $r,\App\Services\AccountingReports $s){app(\App\Services\PermissionPolicy::class)->authorize('accounting.reports_export',$r->user());$report=$s->statements($entity,$r->all(),$r->user());return response()->streamDownload(function()use($report){$f=fopen('php://output','w');fwrite($f,"\xEF\xBB\xBF");fputcsv($f,['Account','Name','Type','Opening debit minus credit EGP','Movement EGP','Closing debit minus credit EGP'],',','"','');foreach($report['current']['accounts']as$row){$safe=fn($v)=>preg_match('/^[\s\x{FEFF}]*[=+@-]/u',(string)$v)?"'".$v:$v;fputcsv($f,[$safe($row['code']),$safe($row['name']),$row['type'],$row['opening'],$row['movement'],$row['closing']],',','"','');}fclose($f);},'management-ledger-'.$report['from'].'-'.$report['to'].'.csv',['Content-Type'=>'text/csv; charset=UTF-8','Cache-Control'=>'private, no-store']);}
+    public function statements(int $entity,Request $r,\App\Services\AccountingReports $s){return response()->json($s->statements($entity,$r->all(),$r->user()));}
+    public function generalLedger(int $entity,Request $r,\App\Services\AccountingReports $s){return response()->json($s->ledger($entity,$r->all(),$r->user()));}
     public function trialBalance(int $entity, Request $request, AccountingLedger $ledger)
     {
         return response()->json($ledger->trialBalance($entity, $request->user()));

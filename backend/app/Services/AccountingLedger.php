@@ -60,6 +60,8 @@ class AccountingLedger
         }
     }
 
+    public function reportScope(int $entity,object $actor){$this->entity($entity,$actor);return $this->scopedJournals($entity,$actor);}
+
     private function scopedJournals(int $entity, object $actor)
     {
         $q = DB::table('accounting_journals')->where('entity_id', $entity);
