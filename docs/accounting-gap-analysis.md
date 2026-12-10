@@ -164,3 +164,8 @@ Implemented current-stream EGP evidenced revenue, partial original revenue rever
 ## Historical deferred revenue and staged settlements — 10 December 2026
 
 The earlier current-invoice-only gap is now addressed for the existing reviewed historical unperformed customer opening, including reconciled joint commission history and unallocated advances. The earlier whole-estimate/one-invoice-per-root gap is now addressed through explicit partial portions across multiple distinct actual invoices, plus partial estimate cancellation. Each actual invoice may still settle only one portion; an invoice spanning several accrual roots requires separately reviewed allocation ownership. Previously performed revenue cannot be inferred from an unperformed opening; the system rejects pre-cutover performance rather than inventing an income/equity balance or rewriting old closing books.
+
+
+## Shared actual-invoice accrual allocation — 10 December 2026
+
+The previously documented one-invoice-across-accruals gap is now supported explicitly for same entity, supplier, exhibition and original noncontrol expense account, using positive EGP portions and original posted purchasing invoices. It supports separate original estimates and different estimate/actual portions without double counting. Invoice cost can remain partly unattributed; that is not a new payable or a completeness certification. No automatic proportional assignment, inter-event netting, tax allocation, foreign-currency translation, cash settlement or retrospective earned-revenue opening is inferred.
