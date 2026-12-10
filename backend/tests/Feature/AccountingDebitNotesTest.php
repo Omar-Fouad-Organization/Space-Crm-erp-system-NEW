@@ -44,6 +44,7 @@ class AccountingDebitNotesTest extends TestCase
     }
     public function test_posted_debit_requires_separate_future_policy_before_cash_then_earns_only_the_new_pool():void
     {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 12:00:00'));
         [$f,$a]=$this->fixture();$this->issue($f,$a);
         $this->actingAs($f->maker)->postJson('/api/records/payments',['name'=>'Synthetic blocked receipt','payment_schedule_id'=>$f->schedule,'amount'=>'6840','paid_date'=>'2026-12-09','method'=>'bank_transfer'])->assertConflict();
         $s=app(AccountingProspectivePolicies::class);$id=$s->preparePolicy($f->entity,$f->deal,['command_key'=>(string)Str::uuid(),'rate'=>'5','reason'=>'Synthetic additional consideration future pool reviewed independently'],$f->maker);

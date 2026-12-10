@@ -108,7 +108,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         app(AccountingCommissionBridge::class)->guard($account);
     }
 
-    private function creditPlan(int $entity, object $en, int $invoiceId, int $amount, object $actor): array
+    private function creditPlan(int $entity, object $en, int $invoiceId, int $amount, object $actor, string $recognitionDate): array
     {
         if (Schema::hasTable('accounting_sales_chargebacks')) {
             foreach (DB::table('accounting_sales_chargebacks')->where('enrollment_id',$en->id)->where('status','confirmed')->lockForUpdate()->get() as $reversal) {
@@ -125,7 +125,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
         abort_unless($amount > 0 && $credited + $amount <= $invoice->gross_minor + app(AccountingDebitNotes::class)->additions($en->id)['gross'], 422, 'Credit exceeds the original invoice consideration.');
         $extra=app(AccountingDebitNotes::class)->additions($en->id);$effectiveGross=(int)$invoice->gross_minor+$extra['gross'];$effectiveNet=(int)$invoice->net_minor+$extra['net'];
         $targetNet = CommissionMath::proportion($effectiveNet, $credited + $amount, $effectiveGross);
-        $net = $targetNet - (int) $prior->sum('net_minor'); $vat = $amount - $net;
+        $net = $targetNet - (int) $prior->sum('net_minor'); $vat = $amount - $net;app(AccountingRecognition::class)->salesCredit($entity,$en->id,$effectiveNet-(int)$prior->sum('net_minor')-$net,$recognitionDate);
         $ar = min($amount, max(0, $effectiveGross - (int) $allocations->sum('gross_minor') + app(AccountingChargebacks::class)->released('invoice_id',$invoiceId) - (int) $prior->sum('to_ar_minor')));
         $advance = $amount - $ar; $left = $advance; $releases = [];
         foreach ($allocations as $a) {
@@ -193,7 +193,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             elseif ($kind === 'credit_notes') {
                 $invoice = $this->row('invoices', $entity, $v['invoice_id'], $actor);
                 abort_unless($v['document_date'] >= $invoice->document_date && $v['accounting_date'] >= $invoice->accounting_date, 422, 'Credit dates cannot precede the original invoice.');
-                $data += $this->creditPlan($entity, $en, $v['invoice_id'], $data['gross_minor'], $actor);
+                $data += $this->creditPlan($entity, $en, $v['invoice_id'], $data['gross_minor'], $actor,$v['accounting_date']);
             }
             elseif ($kind === 'refund_authorizations') { $this->authorizationLimits($entity, $en, (object) $data, $actor); }
             elseif ($kind === 'refunds') { $this->executionLimits($entity, $en, (object) $data, $actor); }
@@ -224,7 +224,7 @@ class AccountingSalesAdjustments extends AccountingSalesPosting
             if ($kind==='debit_notes') { abort_unless((int)$e->finance_owner_id===(int)$actor->id,403,'The independent finance owner issues supplementary consideration.');$plan=app(AccountingDebitNotes::class)->plan($entity,$en,$r,$actor);foreach($plan as $key=>$value)abort_unless((int)$r->$key===$value,409); }
             elseif ($kind === 'chargebacks') { $plan=app(AccountingChargebacks::class)->plan($entity,$en,$r,$actor);abort_unless($plan['to_ar_minor']===$r->to_ar_minor && $plan['to_advance_minor']===$r->to_advance_minor && $this->digest(json_decode($plan['release_snapshot'],true))===$this->digest(json_decode($r->release_snapshot,true)),409,'Original reversal capacity changed.'); }
             elseif ($kind === 'credit_notes') {
-                $plan = $this->creditPlan($entity, $en, $r->invoice_id, $r->gross_minor, $actor);
+                $plan = $this->creditPlan($entity, $en, $r->invoice_id, $r->gross_minor, $actor,$r->accounting_date);
                 foreach (['net_minor', 'vat_minor', 'to_ar_minor', 'to_advance_minor'] as $key) { abort_unless((int) $r->$key === $plan[$key], 409, 'Credit capacity changed; prepare a new snapshot.'); }
                 abort_unless($this->digest(json_decode($r->release_snapshot, true)) === $this->digest(json_decode($plan['release_snapshot'], true)), 409, 'Original payment release plan changed.');
             } elseif ($kind === 'refund_authorizations') { $this->authorizationLimits($entity, $en, $r, $actor); }

@@ -278,7 +278,7 @@ class AccountingSalesPosting
         abort_unless($this->enabled(), 503, 'Enrolled sales posting dependency is disabled; source journals cannot fall back to manual posting.');
         $event = DB::table('accounting_sales_events')->where('entity_id', $journal->entity_id)->where('journal_id', $journal->id)->lockForUpdate()->first();
         abort_unless($event && $journal->source_type === 'sales_'.$event->kind, 422, 'A bound immutable sales event is required.');
-        app(AccountingPostInvoicePrices::class)->guardMutation($event->enrollment_id,$event->kind,$event->source_id);app(AccountingPostInvoicePrices::class)->authorizePricePost($journal);
+        if($event->kind==='credit_note')app(AccountingRecognition::class)->guardSales($journal->entity_id,$event->enrollment_id);app(AccountingPostInvoicePrices::class)->guardMutation($event->enrollment_id,$event->kind,$event->source_id);app(AccountingPostInvoicePrices::class)->authorizePricePost($journal);
         if (in_array($event->kind, AccountingSalesAdjustments::EVENTS, true)) { app(AccountingSalesAdjustments::class)->beforeAdjustmentPost($journal, $event, $actor); return; }
         $en = $this->enrollment($journal->entity_id, $event->enrollment_id, $actor);
         $kind = $event->kind.'s'; $r = DB::table(self::TABLES[$kind])->where('id', $event->source_id)->where('entity_id', $journal->entity_id)->lockForUpdate()->first();

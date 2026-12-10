@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
+    Route::get('{entity}/recognition-options',[$c,'recognitionOptions'])->whereNumber('entity');
     Route::get('{entity}/bank-statements',[$c,'bankOverview'])->whereNumber('entity');
     Route::get('{entity}/bank-statements/{statement}',[$c,'bankDetail'])->whereNumber(['entity','statement']);
     Route::post('{entity}/bank-statements',[$c,'bankPrepare'])->whereNumber('entity');
@@ -16,8 +17,8 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::get('{entity}/payroll-options',[$c,'payrollOptions'])->whereNumber('entity');
     Route::get('{entity}/budget-reports/{budget}',[$c,'budgetReport'])->whereNumber(['entity','budget']);
     Route::get('{entity}/operation-sources/{operation}',[$c,'operationSource'])->whereNumber(['entity','operation']);
-    Route::get('{entity}/operations/{domain}',[$c,'operations'])->whereNumber('entity')->whereIn('domain',['purchases','budgets','payroll']);
-    Route::post('{entity}/operations/{domain}/{kind}',[$c,'prepareOperation'])->whereNumber('entity')->whereIn('domain',['purchases','budgets','payroll']);
+    Route::get('{entity}/operations/{domain}',[$c,'operations'])->whereNumber('entity')->whereIn('domain',['purchases','budgets','payroll','recognition']);
+    Route::post('{entity}/operations/{domain}/{kind}',[$c,'prepareOperation'])->whereNumber('entity')->whereIn('domain',['purchases','budgets','payroll','recognition']);
     Route::post('{entity}/operations/{operation}/review',[$c,'reviewOperation'])->whereNumber(['entity','operation']);
     Route::post('entities', [$c, 'entity']);
     Route::post('{entity}/memberships', [$c, 'membership'])->whereNumber('entity');

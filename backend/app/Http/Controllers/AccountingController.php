@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 
 class AccountingController extends Controller
 {
+    public function recognitionOptions(int $entity,Request $r,\App\Services\AccountingRecognition $s){return response()->json($s->options($entity,$r->user()));}
     public function bankOverview(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->overview($entity,$r->user()));}
     public function bankDetail(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->detail($entity,$statement,$r->user()));}
     public function bankPrepare(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}

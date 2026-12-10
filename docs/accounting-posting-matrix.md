@@ -244,3 +244,17 @@ Independently approved historical_zero: **no debit, no credit, no journal/outbox
 ## Bank reconciliation — 10 December 2026
 
 Import, match, release, independent approval and retained revision are **nonposting**: no debit/credit/journal/cash/commission effect. Exact existing posted bank lines and outbox evidence are referenced. A signed overdraft closing is statement evidence, not an inferred borrowing reclassification. Missing bank movements must originate in their existing reviewed source workflow, never a reconciliation balancing plug.
+
+
+## Revenue recognition, accruals and prepayments — 10 December 2026
+
+| Source | Debit | Credit | Authority / exclusion |
+|---|---|---|---|
+| Performed revenue | Original enrolled deferred customer liability | Approved noncontrol income | Evidenced completed performance, remaining net issued consideration; no VAT, AR, cash or commission repost |
+| Revenue reversal | Original income | Original deferred liability | Remaining original posted recognition; no cash refund |
+| Uninvoiced expense accrual | Approved expense | Noncontrol accrued liability | Completed service and unique obligation; no inferred VAT or AP |
+| Actual-invoice accrual clearing / estimate cancellation | Original accrued liability | Original accrued expense | Whole original estimate; actual posted invoice remains actual cost/AP authority |
+| Original invoice prepayment | Prepaid noncontrol asset | Original invoice expense and cost center | Original positive expense debit, no already credited invoice; no AP/cash/VAT repost |
+| Elapsed daily amortization | Original expense and cost center | Original prepaid asset | Cumulative HALF_UP target minus prior recognized expense; final day exhausts pennies |
+| Deferral closure | Original expense and cost center | Original prepaid asset | Remaining deferral only, zero balance retains a decision without a zero journal; supplier credit then follows original workflow |
+| Unposted source void | None | None | Independent retained void releases economic claim; posted sources cannot be erased |
