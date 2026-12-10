@@ -18,6 +18,7 @@ return [
         ['1500', 'Prepayments', 'المصروفات المقدمة', 'asset', 'debit', true, null],
         ['1600', 'Eligible input tax receivable', 'ضريبة مدخلات قابلة للاسترداد', 'asset', 'debit', true, null],
         ['1700', 'Fixed assets', 'الأصول الثابتة', 'asset', 'debit', true, 'asset'],
+        ['1720', 'Acquisitions pending asset registration', 'اقتناء أصول قيد التسجيل', 'asset', 'debit', true, null],
         ['1710', 'Accumulated depreciation', 'مجمع الإهلاك', 'asset', 'credit', true, 'asset'],
         ['1800', 'Deferred contract-acquisition costs', 'تكاليف اقتناء العقود المؤجلة', 'asset', 'debit', true, null],
         ['1900', 'Consumables inventory', 'مخزون المستلزمات', 'asset', 'debit', true, null],

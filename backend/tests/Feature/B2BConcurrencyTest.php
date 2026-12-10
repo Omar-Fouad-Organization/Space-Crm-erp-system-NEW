@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\B2BScheduler;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
@@ -13,7 +13,7 @@ use Tests\TestCase;
 class B2BConcurrencyTest extends TestCase
 {
     use DatabaseMigrations;
-    protected function tearDown(): void { parent::tearDown(); \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false; }
+    protected function tearDown(): void { parent::tearDown();  }
     public static function collisions(): array { return [['location'],['buyer_person'],['exhibitor_person']]; }
 
     #[DataProvider('collisions')]

@@ -7,6 +7,27 @@ use Illuminate\Http\Request;
 
 class AccountingController extends Controller
 {
+    public function evidenceSources(int $entity,Request $r,\App\Services\AccountingEvidence $s){return response()->json($s->choices($entity,$r->user()));}
+    public function evidenceOverview(int $entity,int $operation,Request $r,\App\Services\AccountingEvidence $s){return response()->json($s->overview($entity,$operation,$r->user()));}
+    public function evidenceUpload(int $entity,int $operation,Request $r,\App\Services\AccountingEvidence $s){return response()->json(['id'=>$s->upload($entity,$operation,$r->all(),$r->user())],201);}
+    public function evidenceRetry(int $entity,int $evidence,Request $r,\App\Services\AccountingEvidence $s){$s->retry($entity,$evidence,$r->user());return response()->noContent();}
+    public function evidenceReview(int $entity,int $evidence,Request $r,\App\Services\AccountingEvidence $s){$s->review($entity,$evidence,$r->all(),$r->user());return response()->noContent();}
+    public function evidenceDownload(int $entity,int $evidence,Request $r,\App\Services\AccountingEvidence $s){$f=$s->download($entity,$evidence,$r->user());return response()->streamDownload(fn()=>print($f['bytes']),$f['filename'],['Content-Type'=>'application/pdf','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
+    public function financialDocuments(int $entity,Request $r,\App\Services\AccountingDocuments $s){return response()->json($s->archiveOverview($entity,$r->user()));}
+    public function issueFinancialDocument(int $entity,Request $r,\App\Services\AccountingDocuments $s){return response()->json(['id'=>$s->issue($entity,$r->all(),$r->user())],201);}
+    public function downloadFinancialDocument(int $entity,int $document,Request $r,\App\Services\AccountingDocuments $s){$f=$s->download($entity,$document,$r->user());return response()->streamDownload(fn()=>print($f['bytes']),$f['filename'],['Content-Type'=>'application/pdf','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
+    public function bankWorkbook(int $entity,Request $r,\App\Services\AccountingBankWorkbook $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function bankAllocate(int $entity,int $statement,Request $r,\App\Services\AccountingBankAllocations $s){return response()->json(['id'=>$s->allocate($entity,$statement,$r->all(),$r->user())],201);}
+    public function bankAllocationRelease(int $entity,int $statement,int $allocation,Request $r,\App\Services\AccountingBankAllocations $s){$s->release($entity,$statement,$allocation,$r->all(),$r->user());return response()->json(['ok'=>true]);}
+    public function statementExport(int $entity,string $format,Request $r,\App\Services\AccountingStatementExports $s){$input=$r->query();$language=$input['language']??'en';abort_unless(in_array($language,['en','ar'],true),422);unset($input['language']);$bytes=$s->$format($entity,$input,$r->user(),$language);return response($bytes,200,['Content-Type'=>$format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition'=>'attachment; filename="management-statements-'.$language.'.'.$format.'"','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
+    public function cashForecastChoices(int $entity,Request $r,\App\Services\AccountingCashForecast $s){return response()->json($s->choices($entity,$r->user()));}
+    public function cashForecast(int $entity,Request $r,\App\Services\AccountingCashForecast $s){return response()->json($s->report($entity,$r->query(),$r->user()));}
+    public function managementReport(int $entity,string $report,Request $r,\App\Services\AccountingManagement $s){return response()->json($s->$report($entity,$r->query(),$r->user()));}
+    public function periodReviews(int $entity,Request $r,\App\Services\AccountingPeriodReview $s){return response()->json($s->overview($entity,$r->user()));}
+    public function preparePeriodReview(int $entity,Request $r,\App\Services\AccountingPeriodReview $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
+    public function reviewPeriod(int $entity,int $review,Request $r,\App\Services\AccountingPeriodReview $s){$s->review($entity,$review,$r->all(),$r->user());return response()->json(['ok'=>true]);}
+    public function expenseOptions(int $entity,Request $r,\App\Services\AccountingEmployeeExpenses $s){return response()->json($s->options($entity,$r->user()));}
+    public function lifecycleOptions(int $entity,Request $r,\App\Services\AccountingLifecycle $s){return response()->json($s->options($entity,$r->user()));}
     public function recognitionOptions(int $entity,Request $r,\App\Services\AccountingRecognition $s){return response()->json($s->options($entity,$r->user()));}
     public function bankOverview(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->overview($entity,$r->user()));}
     public function bankDetail(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->detail($entity,$statement,$r->user()));}

@@ -1,5 +1,8 @@
 # Accounting migration and cutover
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Status: NOT approved / not executed. No operational schema or financial records changed by Phase0. Code implementation is separate from operational enrollment.
 
 1. Name the legal entity, finance approver, accounting framework, fiscal year, cutover accounting date, policy versions and source system authority. Inventory actual data/keys/private documents, event scopes, pending funds/refunds/commission lots, all currencies and tax/FX evidence. Do not infer an opening TB from contract values or demo balances.

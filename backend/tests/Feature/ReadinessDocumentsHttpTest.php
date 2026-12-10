@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB, Hash};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -45,7 +45,7 @@ class ReadinessDocumentsHttpTest extends TestCase
         }
         DB::table('readiness_document_submissions')->delete();
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     private function port(): int

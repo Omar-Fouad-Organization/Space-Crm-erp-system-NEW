@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\AccountingLedger;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{Artisan, DB};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -21,9 +21,9 @@ class AccountingConcurrencyTest extends TestCase
             throw new \RuntimeException('Refusing accounting concurrency cleanup outside the disposable test schema.');
         }
         // Retain live-history rollback refusal; refresh only this explicitly disposable database.
-        Artisan::call('migrate:fresh', ['--force' => true]);
+        // Retain synthetic records until the next identity-guarded fresh setup.
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     private function race(array $commands, bool $ordered = false): array
@@ -148,4 +148,5 @@ class AccountingConcurrencyTest extends TestCase
         sort($results); $this->assertSame(['blocked', 'version_approved'], $results);
         $this->assertSame(1, DB::table('accounting_tax_code_versions')->whereIn('id', $taxes)->where('status', 'approved')->count());
     }
+ public function test_competing_partial_bank_allocations_cannot_exceed_bank_or_ledger_capacity():void{$f=new \Tests\Support\SalesLedgerFixture;config(['accounting.bank_reconciliation_enabled'=>true]);$j=app(AccountingLedger::class)->draft($f->entity,['command_key'=>(string)Str::uuid(),'period_id'=>$f->period,'policy_id'=>$f->policy,'document_date'=>'2026-12-09','accounting_date'=>'2026-12-09','exhibition_id'=>DB::table('deals')->find($f->deal)->exhibition_id,'source_reference'=>'Synthetic concurrent original bank movement','description'=>'Synthetic real competing bank allocations','lines'=>[['account_id'=>$f->accounts['1010'],'debit'=>'100','credit'=>'0'],['account_id'=>$f->accounts['3100'],'debit'=>'0','credit'=>'100']]],$f->maker);$f->post($j);$s=app(\App\Services\AccountingBankReconciliation::class);$id=$s->prepare($f->entity,['currency'=>'EGP','command_key'=>(string)Str::uuid(),'account_id'=>$f->accounts['1010'],'from'=>'2026-12-09','to'=>'2026-12-09','opening_balance'=>'0','closing_balance'=>'100','reference'=>'SYNTH-CONCURRENT-SPLIT','csv'=>"date,reference,debit,credit\n2026-12-09,SYNTH-CONCURRENT-BANK,100,0\n",'evidence_reference'=>'Synthetic original actual bank statement identity'],$f->maker);$bank=DB::table('accounting_bank_statement_lines')->where('statement_id',$id)->value('id');$line=DB::table('accounting_journal_lines')->where('journal_id',$j)->where('account_id',$f->accounts['1010'])->value('id');$commands=[];foreach([1,2]as$_)$commands[]=['action'=>'bank_allocate','entity'=>$f->entity,'statement'=>$id,'actor'=>$f->maker->id,'payload'=>['command_key'=>(string)Str::uuid(),'statement_line_id'=>$bank,'journal_line_id'=>$line,'amount'=>'60']];$r=$this->race($commands);sort($r);$this->assertSame(['allocated','blocked'],$r);$this->assertSame(6000,(int)DB::table('accounting_bank_allocations')->where('statement_id',$id)->where('status','active')->sum('amount_minor'));$this->assertSame('40.00',$s->detail($f->entity,$id,$f->maker)['state']['statement_lines']->first()->remaining);$this->assertSame(1,DB::table('accounting_outbox')->count());}
 }

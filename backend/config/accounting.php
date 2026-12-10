@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'employee_expenses_enabled'=>env('ACCOUNTING_EMPLOYEE_EXPENSES_ENABLED',false),
+    'lifecycle_enabled'=>env('ACCOUNTING_LIFECYCLE_ENABLED',false),
+    'documents_enabled'=>env('ACCOUNTING_DOCUMENTS_ENABLED',false),
+    'close_enabled'=>env('ACCOUNTING_CLOSE_ENABLED',false),
     'recognition_enabled'=>env('ACCOUNTING_RECOGNITION_ENABLED',false),
     'bank_reconciliation_enabled'=>env('ACCOUNTING_BANK_RECONCILIATION_ENABLED',false),
     'payroll_adjustments_enabled'=>env('ACCOUNTING_PAYROLL_ADJUSTMENTS_ENABLED',false),

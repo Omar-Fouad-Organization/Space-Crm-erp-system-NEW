@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\CrmService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB, Schema};
 use Symfony\Component\Process\Process;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,7 +18,7 @@ class BoothConcurrencyTest extends TestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     public static function authorizationModes(): array { return [[false], [true]]; }

@@ -9,6 +9,8 @@ use Tests\TestCase;
 class AccountingPostCutoverAmendmentsTest extends TestCase
 {
  use RefreshDatabase;
+ protected function setUp():void{parent::setUp();$this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 12:00:00','Africa/Cairo'));}
+ protected function tearDown():void{$this->travelBack();parent::tearDown();}
  private function source($f,int $en,string $kind,array $input):int{$s=app(AccountingSalesPosting::class);$id=$s->prepare($f->entity,$kind,[...$f->common($en),...$input],$f->maker);$f->post($s->approve($f->entity,$kind,$id,$f->reviewer));return $id;}
  private function flags():void{config(['accounting.post_invoice_prices_enabled'=>true,'accounting.prospective_policies_enabled'=>true,'accounting.sales_adjustments_enabled'=>true]);}
  private function price($f,$a,string $target='9120'):array{return ['command_key'=>(string)Str::uuid(),'invoice_id'=>$a['invoice'],'target_gross'=>$target,'period_id'=>$f->period,'policy_id'=>$f->policy,'document_date'=>'2026-12-09','accounting_date'=>'2026-12-09','reason'=>'Synthetic agreed original invoice consideration reduction','evidence_reference'=>'Synthetic signed customer price reduction evidence'];}

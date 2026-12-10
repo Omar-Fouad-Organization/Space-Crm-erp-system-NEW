@@ -1,5 +1,8 @@
 # Accounting implementation progress
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Last verified: 10 December 2026. Active branch codex/accounting-foundation; baseline 9173fdb. Master brief: owner attachment 3c71eb9f-9630-4da9-8ecb-e409378221cf/Pasted text.txt. Engineering language English; product Arabic RTL + English preserved.
 
 MANDATORY OWNER DESIGN STEERING: every added accounting tab/page must match the existing Clients.tsx and DealsPage.tsx design system. Reuse existing Card, Table, Tabs, filters, Select, Button and Dialog components, spacing and header patterns. Do not introduce a separate accounting visual theme or modify shared design tokens. Include side-by-side responsive browser verification before reporting UI complete.

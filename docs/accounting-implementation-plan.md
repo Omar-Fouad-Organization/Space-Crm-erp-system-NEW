@@ -1,5 +1,8 @@
 # Accounting implementation plan
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Branch: codex/accounting-foundation, dependent on unmerged ERP 9173fdb. Website Draft PR4 and ERP Draft PR6 stay unmerged. Use focused commits and resumable accounting-progress.md. No framework upgrades or existing-record cleanup. Existing interface/components are extended, not rebuilt.
 
 | Phase / PR boundary | Working scope | Dependencies / acceptance / rollback |

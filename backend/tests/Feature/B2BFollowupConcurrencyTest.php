@@ -1,7 +1,7 @@
 <?php
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 use Tests\Support\B2BFollowupFixture;
@@ -10,7 +10,7 @@ use Tests\TestCase;
 class B2BFollowupConcurrencyTest extends TestCase
 {
     use DatabaseMigrations;
-    protected function tearDown(): void { parent::tearDown(); \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false; }
+    protected function tearDown(): void { parent::tearDown();  }
 
     public function test_simultaneous_requests_commit_one_task_and_no_orphan_task(): void
     {

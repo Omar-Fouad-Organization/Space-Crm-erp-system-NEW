@@ -78,7 +78,7 @@ class AccountingLedger
             $policy=app(PermissionPolicy::class);$private=true;foreach(['accounting.payroll_view','employees.view','employees.salary.view','commissions.view_all']as$permission)if(!$policy->allows($permission,$actor))$private=false;
             $payroll=DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','payroll')->whereNotNull('journal_id');
             if($private)$payroll->whereNotIn('id',app(AccountingOperations::class)->scope(DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','payroll'),$actor)->select('id'));
-            $q->whereNotIn('id',$payroll->select('journal_id'));
+            $q->whereNotIn('id',$payroll->select('journal_id'));$expensePrivate=$policy->allows('employees.view',$actor)&&$policy->allows('accounting.expenses_view',$actor);$expenses=DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','expenses')->whereNotNull('journal_id');if($expensePrivate)$expenses->whereNotIn('id',app(AccountingOperations::class)->scope(DB::table('accounting_operations')->where('entity_id',$entity)->where('domain','expenses'),$actor)->select('id'));$q->whereNotIn('id',$expenses->select('journal_id'));
         }
         return $q;
     }
@@ -277,7 +277,7 @@ class AccountingLedger
                 && DB::table('accounting_policy_versions')->where('entity_id', $entity)->where('id', $v['policy_id'])->exists(), 422, 'Period and policy must belong to this entity.');
             foreach ($lines as $line) {
                 $account = DB::table('accounting_accounts')->where('entity_id', $entity)->where('id', $line['account_id'])->lockForUpdate()->first();
-                abort_unless($account && $account->posting && ($account->control_ledger === null || ($operation!==null&&in_array($account->control_ledger,['supplier','employee','customer'],true)&&($account->control_ledger!=='customer'||app(AccountingRecognition::class)->customerAccount($operation,(int)$account->id))&&in_array((int)$account->id,$operationAccounts,true)) || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
+                abort_unless($account && $account->posting && ($account->control_ledger === null || ($operation!==null&&in_array($account->control_ledger,['supplier','employee','customer','asset'],true)&&($account->control_ledger!=='asset'||app(AccountingLifecycle::class)->assetAccount($operation,(int)$account->id))&&($account->control_ledger!=='customer'||app(AccountingRecognition::class)->customerAccount($operation,(int)$account->id))&&in_array((int)$account->id,$operationAccounts,true)) || ($commissionBooking!==null&&$account->control_ledger==='employee'&&in_array((int)$account->id,$commissionAccounts,true)) || ($opening!==null && in_array($account->control_ledger,['fx','customer','employee'],true) && in_array((int)$account->id,$openingAccounts,true)) || ($fx && $account->control_ledger==='fx' && (int)$account->id===(int)DB::table('accounting_fx_profiles')->where('id',$fx->profile_id)->value('foreign_bank_account_id')) || ($event && (($account->control_ledger === 'customer' && $event->kind !== 'commission_post') || ($account->control_ledger === 'employee' && $event->kind === 'commission_post')))),
                     422, 'Manual journals cannot post to subledger controls.');
                 if ($line['cost_center_id']) {
                     $center = DB::table('accounting_cost_centers')->where('entity_id', $entity)->find($line['cost_center_id']);
@@ -341,7 +341,7 @@ class AccountingLedger
                 abort_unless($policy->status === 'approved' && $j->accounting_date >= $policy->effective_from
                     && (!$policy->effective_to || $j->accounting_date <= $policy->effective_to), 422, 'An approved effective accounting policy is required.');
                 abort_unless((int) (app(AccountingGovernance::class)->effective('policy', $entity, $j->accounting_date)?->id ?? 0) === (int) $j->policy_id, 422, 'Choose the currently effective policy version for this accounting date.');
-                if (str_starts_with($j->source_type, 'sales_')) { app(AccountingSalesPosting::class)->beforePost($j, $actor); }
+                app(AccountingYearEnd::class)->postingGuard($j);if (str_starts_with($j->source_type, 'sales_')) { app(AccountingSalesPosting::class)->beforePost($j, $actor); }
                 if($j->source_type==='operating_source')app(AccountingOperations::class)->beforePost($j,$actor);
                 if($j->source_type==='treasury_fx'){app(AccountingFx::class)->beforePost($j,$actor);}
                 if($j->source_type==='commission_continuity')app(AccountingHistoricalCommissions::class)->beforePost($j,$actor);
@@ -488,7 +488,7 @@ class AccountingLedger
             $this->lockEntity($entity, $actor);
             $p = DB::table('accounting_periods')->where('entity_id', $entity)->where('id', $id)->lockForUpdate()->first();
             abort_unless($p, 404);
-            if ($p->status === $v['status']) { return; }
+            if ($p->status === $v['status']) { return; }if($v['status']==='open')app(AccountingPeriodReview::class)->manualGuard($entity,$id);
             DB::table('accounting_periods')->where('id', $id)->update(['status' => $v['status']]);
             $this->audit($entity, $actor, 'period.'.$v['status'], $id, ['reason' => $v['reason'], 'previous_status' => $p->status,
                 'scope' => 'posting_lock_only_not_certified_period_close']);

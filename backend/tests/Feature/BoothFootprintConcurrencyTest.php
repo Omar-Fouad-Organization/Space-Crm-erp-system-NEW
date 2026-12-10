@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\CrmService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -16,7 +16,7 @@ class BoothFootprintConcurrencyTest extends TestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     public function test_resizing_and_reserving_cannot_commit_inconsistent_booth_geometry_or_commercial_records(): void

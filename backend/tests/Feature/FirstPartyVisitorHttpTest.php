@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB,Hash};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -34,7 +34,7 @@ class FirstPartyVisitorHttpTest extends TestCase
         }
         foreach(['visitor_ticket_audits','visitor_gate_scans','visitor_qr_tickets','visitor_ticket_policies','visitor_admission_reviews','visitor_admissions','visitor_identity_mappings','visitor_admission_inbox']as$t)DB::table($t)->delete();
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false;
+
     }
 
     private function port(): int

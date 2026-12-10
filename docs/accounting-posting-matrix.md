@@ -1,5 +1,8 @@
 # Accounting posting matrix
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 PROPOSED for finance-owner review; not an approved production posting policy. All events require a valid entity, approved effective policy, source snapshot, open accounting date, balance and action/record/exhibition permission. Tax recognition timing requires company-specific approval; examples are not tax advice. Event keys include entity/source/immutable version/event, not just request timestamps. Reversals use originating settings. Never post a budget or duplicate the commission entitlement ledger.
 
 | Event | Prerequisite | Debit | Credit | Reversal / replay boundary |

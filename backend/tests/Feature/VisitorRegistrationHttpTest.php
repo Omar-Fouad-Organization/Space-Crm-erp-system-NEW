@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB,Hash};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -31,7 +31,7 @@ class VisitorRegistrationHttpTest extends TestCase
             DB::disconnect('visitor_website');
         }
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false;
+
     }
 
     private function port(): int

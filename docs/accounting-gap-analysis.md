@@ -1,5 +1,8 @@
 # Accounting gap analysis
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Audit date: 7 December 2026 (Africa/Cairo). Baseline ERP 9173fdb; working branch codex/accounting-foundation. Evidence labels: VERIFIED means inspected source or named runtime observation; INFERRED means consequence requiring confirmation; RUNTIME VERIFICATION means not established by source inspection. No operational writes or migration performed for this audit.
 
 ## Verified runtime and existing functionality

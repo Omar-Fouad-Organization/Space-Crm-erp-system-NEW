@@ -1,7 +1,7 @@
 <?php
 namespace Tests\Feature;
 use App\Services\{B2BProfiles,ParticipantAuthority};
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -10,7 +10,7 @@ use Tests\TestCase;
 class ParticipantConcurrencyTest extends TestCase
 {
  use DatabaseMigrations;
- protected function tearDown():void{parent::tearDown();\Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false;}
+ protected function tearDown():void{parent::tearDown();}
  private function race(string $kind,array $payloads):array{
   $server=stream_socket_server('tcp://127.0.0.1:0');$this->assertNotFalse($server);$address='tcp://'.stream_socket_get_name($server,false);$db=config('database.connections.mysql');
   $env=['APP_ENV'=>'testing','APP_KEY'=>config('app.key'),'DB_CONNECTION'=>'mysql','DB_URL'=>'','DB_HOST'=>'127.0.0.1','DB_PORT'=>(string)$db['port'],'DB_DATABASE'=>'space_crm_test','DB_USERNAME'=>$db['username'],'DB_PASSWORD'=>$db['password'],'CACHE_STORE'=>'array'];$workers=[];$connections=[];

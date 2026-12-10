@@ -2,7 +2,7 @@
 namespace Tests\Feature;
 use App\Models\User;
 use App\Services\VisitorTickets;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB,Crypt};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -14,7 +14,7 @@ class VisitorGateConcurrencyTest extends TestCase
     {
         if(!$this->app?->environment('testing')||config('database.connections.mysql.host')!=='127.0.0.1'||DB::selectOne('SELECT DATABASE() AS n')->n!=='space_crm_test')throw new \RuntimeException('Refusing cleanup outside the isolated test database.');
         foreach(['visitor_ticket_audits','visitor_gate_scans','visitor_qr_tickets','visitor_ticket_policies','visitor_admission_reviews','visitor_admissions','visitor_identity_mappings','visitor_admission_inbox']as$t)DB::table($t)->delete();
-        parent::tearDown();\Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false;
+        parent::tearDown();
     }
     public function test_concurrent_gate_workers_with_different_request_ids_accept_only_one_first_entry(): void
     {

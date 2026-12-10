@@ -1,5 +1,8 @@
 # Accounting architecture
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Status: approved engineering brief, company accounting policies NOT yet approved. Extend existing React/Laravel/MySQL ERP; no second business application or duplicate customer/employee/commission ledger.
 
 ## Authority and boundaries

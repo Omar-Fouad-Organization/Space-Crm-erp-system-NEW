@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\{CommissionLedger, CrmService};
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{Artisan, DB};
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -18,9 +18,9 @@ class CommissionConcurrencyTest extends TestCase
         // Only this TestCase-guarded disposable schema. Never disable immutable triggers
         // or delete ledger entries; a populated live ledger's rollback must refuse.
         if (isset($this->app) && $this->app && DB::selectOne('SELECT DATABASE() AS name')->name === 'space_crm_test'
-            && config('database.connections.mysql.host') === '127.0.0.1' && app()->environment('testing')) Artisan::call('migrate:fresh', ['--force' => true]);
+            && config('database.connections.mysql.host') === '127.0.0.1' && app()->environment('testing')) \Tests\Support\CommittedTestSchema::identity();
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     private function race(array $commands): void

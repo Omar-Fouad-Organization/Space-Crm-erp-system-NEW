@@ -24,7 +24,8 @@ if (!$barrier) { throw new RuntimeException('Accounting test barrier unavailable
 stream_set_timeout($barrier, 20); fwrite($barrier, 'ready:'.$input['worker_index']."\n");
 if (fgets($barrier) !== "go\n") { throw new RuntimeException('Accounting barrier did not release.'); }
 try {
-    if (in_array($input['action'], ['approve_policy', 'approve_tax'], true)) {
+    if ($input['action']==='bank_allocate') {config(['accounting.bank_reconciliation_enabled'=>true]);app(\App\Services\AccountingBankAllocations::class)->allocate($input['entity'],$input['statement'],$input['payload'],$actor);DB::commit();echo 'allocated';
+    } elseif (in_array($input['action'], ['approve_policy', 'approve_tax'], true)) {
         $kind = $input['action'] === 'approve_policy' ? 'policy' : 'tax';
         app(\App\Services\AccountingGovernance::class)->approve($input['entity'], $input['version_id'], $kind, $actor);
         DB::commit(); echo 'version_approved';

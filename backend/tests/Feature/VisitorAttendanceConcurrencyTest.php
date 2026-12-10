@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB,Crypt};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -18,7 +18,7 @@ class VisitorAttendanceConcurrencyTest extends TestCase
         // Only guarded synthetic DB: immutable operational evidence must never be cleared this way.
         foreach (['visitor_admission_reviews','visitor_admissions','visitor_identity_mappings','visitor_admission_inbox'] as $table) { DB::table($table)->delete(); }
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated=false;
+
     }
 
     public function test_simultaneous_duplicate_bursts_create_one_effect_per_source_event(): void

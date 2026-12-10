@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\{AccountingLedger, AccountingSalesPosting};
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{Artisan, DB};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -17,8 +17,9 @@ class AccountingSalesConcurrencyTest extends TestCase
     {
         if (!$this->app?->environment('testing') || config('database.connections.mysql.host') !== '127.0.0.1'
             || DB::selectOne('SELECT DATABASE() AS n')->n !== 'space_crm_test') { throw new \RuntimeException('Refusing non-disposable cleanup.'); }
-        Artisan::call('migrate:fresh', ['--force' => true]); parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+        // Retain synthetic records until the next identity-guarded fresh setup.
+        parent::tearDown();
+
     }
 
     public function test_historical_commission_payout_booking_and_post_retries_have_one_cash_and_gl_effect():void

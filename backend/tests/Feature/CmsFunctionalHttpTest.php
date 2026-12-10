@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB, Hash};
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -29,7 +29,7 @@ class CmsFunctionalHttpTest extends TestCase
             DB::disconnect('cms_website');
         }
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     private function port(): int

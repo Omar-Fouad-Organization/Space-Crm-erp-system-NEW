@@ -1,5 +1,8 @@
 # Accounting acceptance evidence
 
+> Current consolidated completion scope, actual verification and remaining gaps: [Accounting completion review](accounting-completion-review.md). Historical entries below retain their original scope/date; they are not a current whole-system completion claim.
+
+
 Status legend: PLANNED, PARTIAL (verified component; combined case incomplete), IMPLEMENTED, PASS (named run/commit/environment), BLOCKED (exact dependency). Baseline Stage4 tests do not prove the new master requirements. All data below synthetic. Test VAT14% is configurable and not production policy.
 
 | ID | Required combined source/subledger/GL/UI assertion | Current status |

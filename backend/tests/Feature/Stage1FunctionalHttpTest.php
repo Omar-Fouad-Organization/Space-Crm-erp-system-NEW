@@ -6,7 +6,7 @@ use App\Models\User;
 use App\Services\CrmService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Tests\Support\IsolatedAccountingMigrations as DatabaseMigrations;
 use Illuminate\Support\Facades\{DB, Hash};
 use Symfony\Component\Process\Process;
 use Tests\Support\{B2BFixture, ReadinessTestProcess};
@@ -21,7 +21,7 @@ class Stage1FunctionalHttpTest extends TestCase
     {
         $this->server?->stop(0);
         parent::tearDown();
-        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+
     }
 
     public function test_real_employee_sessions_and_optional_original_ui_invoice_readiness_cycle(): void

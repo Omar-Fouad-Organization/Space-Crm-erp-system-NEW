@@ -52,7 +52,8 @@ export async function exportCsv<T extends object>(name: string, rows: T[], colum
 }
 
 export async function apiDownload(path:string,filename:string):Promise<void> {
- const response=await fetch(`/api/${path}`,{credentials:'same-origin',headers:{Accept:'text/csv'}});
+ const response=await fetch(`/api/${path}`,{credentials:'same-origin',headers:{Accept:'*/*'}});
  if(!response.ok){if(response.status===401)window.dispatchEvent(new Event('crm-signed-out'));const body=await response.json().catch(()=>({message:'Download failed.'}));throw new ApiError(body.message||'Download failed.',response.status);}
+ if(response.status===204)throw new ApiError('The download response contained no file.',204);
  const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
