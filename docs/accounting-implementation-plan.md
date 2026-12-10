@@ -160,3 +160,8 @@ Boundaries not claimed: live provider/bank connection; bank authenticity indepen
 ## Revenue recognition, accruals and prepayments — 10 December 2026
 
 Delivered source preparation, independent approval, journal lifecycle, original-source reversal/clearing/closure, unposted correction, scoped options and bilingual Recognition & schedules tab using existing Clients/Deals native cards, table, buttons and dialogs. No shared design/dependency changes. Feature remains default off. Remaining reviewed scope: historical opening-only revenue recognition; alternative performance/schedule methods; partial/multiple actual-invoice accrual settlements; already credited invoice deferral reconciliation; posted schedule policy amendments; automatic scheduled jobs and legally certified close. Do not infer completion of the whole finance system from this increment.
+
+
+## Historical deferred revenue and staged settlements — 10 December 2026
+
+Delivered through the existing Recognition & schedules tab and native Clients/Deals form/table/dialog components: historical opening reference, estimate portion input, retained remaining-after display, sequential multi-invoice clearing and partial cancellation. Full original sources, reviewer notes, journals, claims and void trails are retained. No shared UI/framework/dependency changes. Remaining separate designs: already-performed pre-cutover revenue or previously remitted VAT closing imports, retrospective restatement, one invoice split among multiple accrual roots, grouped/netted cash settlement, foreign-currency recognition and alternative schedule methods. These must not be inferred from this delivered staged workflow.

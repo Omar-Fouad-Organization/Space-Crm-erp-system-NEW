@@ -245,4 +245,9 @@ class AccountingSalesConcurrencyTest extends TestCase
         $this->assertSame(3, DB::table('accounting_outbox')->count()); $this->assertSame(5, DB::table('accounting_customer_entries')->count());
         $this->assertTrue($l->trialBalance($f->entity, $f->maker)['balanced']);
     }
+
+    public function test_competing_partial_accrual_settlements_cannot_exceed_the_original_estimate():void
+    {
+        $f=new \Tests\Support\PurchasingFixture;config(['accounting.recognition_enabled'=>true]);$o=app(\App\Services\AccountingOperations::class);$root=$o->prepare($f->entity,'recognition','accrual',$f->header(['party_id'=>$f->supplier,'amount'=>'100','expense_account_id'=>$f->accounts['P5900'],'accrued_account_id'=>$f->accounts['2200'],'service_on'=>'2026-12-09','obligation_reference'=>'SYNTH-RACED-ESTIMATE']),$f->maker);$o->review($f->entity,$root,['decision'=>'approved','review_note'=>'Synthetic independent original obligation evidence'],$f->reviewer);$f->post(DB::table('accounting_operations')->find($root)->journal_id);$ids=[];foreach([1,2]as$i)$ids[]=$o->prepare($f->entity,'recognition','accrual_clear',$f->header(['root_id'=>$root,'settlement_basis'=>'cancel_estimate','amount'=>'60']),$f->maker);$base=['entity'=>$f->entity,'actor'=>$f->reviewer->id,'action'=>'recognition_review'];$results=$this->race([[...$base,'source'=>$ids[0]],[...$base,'source'=>$ids[1]]]);sort($results);$this->assertSame(['approved','blocked'],$results);$approved=DB::table('accounting_operations')->where('domain','recognition')->where('kind','accrual_clear')->where('status','approved')->get();$this->assertCount(1,$approved);$this->assertSame(6000,json_decode($approved->first()->plan,true)['gross_minor']);$this->assertNull(DB::table('accounting_recognition_claims')->where('operation_id',$approved->first()->id)->value('closed_root_id'));
+    }
 }

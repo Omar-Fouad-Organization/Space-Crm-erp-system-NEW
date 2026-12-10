@@ -258,3 +258,10 @@ Import, match, release, independent approval and retained revision are **nonpost
 | Elapsed daily amortization | Original expense and cost center | Original prepaid asset | Cumulative HALF_UP target minus prior recognized expense; final day exhausts pennies |
 | Deferral closure | Original expense and cost center | Original prepaid asset | Remaining deferral only, zero balance retains a decision without a zero journal; supplier credit then follows original workflow |
 | Unposted source void | None | None | Independent retained void releases economic claim; posted sources cannot be erased |
+
+
+## Historical deferred revenue and staged settlements — 10 December 2026
+
+Historical recognition: Dr original deferred customer consideration / Cr approved income, limited to original issued net plus approved supplements less credits and previous recognition. Unallocated historical advances remain deferred; AR, tax, original cash, allocations and commissions are not posted again. Only performance dated on/after the original cutover is supported by the existing unperformed opening.
+
+Partial accrual clearing: Dr original accrued liability / Cr original expense for the reviewed estimate portion only. Actual supplier invoice cost/AP/VAT remain independently authoritative, so variances are preserved. Example: estimate100, actual invoices70+45, clear60+40 => final actual expense/AP115 and accrued0. After first60 while both actual invoices are present, expense155 includes the remaining estimated40; readiness remains open. Explicit cancellation releases only the stated remaining estimate portion and never creates a supplier payment/refund.
