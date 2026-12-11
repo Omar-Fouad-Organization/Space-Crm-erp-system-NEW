@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'historical_operating_enabled' => env('ACCOUNTING_HISTORICAL_OPERATING_ENABLED', false),
     'employee_expenses_enabled'=>env('ACCOUNTING_EMPLOYEE_EXPENSES_ENABLED',false),
     'lifecycle_enabled'=>env('ACCOUNTING_LIFECYCLE_ENABLED',false),
     'documents_enabled'=>env('ACCOUNTING_DOCUMENTS_ENABLED',false),

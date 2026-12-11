@@ -1,5 +1,7 @@
 # Historical closing facts, acquisition amendments and fiscal workflow
 
+The later [historical supplier and fixed-asset cutover review](accounting-historical-supplier-asset-cutovers.md) supersedes the supplier/fixed-asset opening exclusion below, within its explicitly tested EGP scope. Other release prerequisites and the ETA activation boundary remain.
+
 11 December 2026. Continuation of `78a42c5` on `codex/accounting-foundation`.
 Local implementation and isolated verification only. No deployment, operational migration, merge or actual ETA submission is authorized or claimed by this report.
 
