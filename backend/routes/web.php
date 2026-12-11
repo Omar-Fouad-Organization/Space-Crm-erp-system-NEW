@@ -6,6 +6,10 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, \App\Http\Middleware\FetchAccountingPdf::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
+    Route::get('setup', [$c, 'setupOverview']);
+    Route::post('setup', [$c, 'setupSave']);
+    Route::post('setup/{revision}/submit', [$c, 'setupSubmit'])->whereNumber('revision');
+    Route::post('setup/{revision}/approve', [$c, 'setupApprove'])->whereNumber('revision');
     $fiscal=\App\Http\Controllers\AccountingFiscalController::class;
     Route::get('{entity}/fiscal',[$fiscal,'overview'])->whereNumber('entity');
     Route::post('{entity}/fiscal/profiles/{profile}/block',[$fiscal,'block'])->whereNumber(['entity','profile']);

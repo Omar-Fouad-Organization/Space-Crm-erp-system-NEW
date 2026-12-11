@@ -77,13 +77,18 @@ class AccountingSalesPosting
     protected function row(string $kind, int $entity, int $id, object $actor): object
     {
         $r = $this->scoped(DB::table(self::TABLES[$kind])->where('entity_id', $entity), $actor)->where('id', $id)->lockForUpdate()->first();
-        abort_unless($r, 404); return $r;
+        abort_unless($r, 404);
+        if($kind==='enrollments')app(AccountingSetup::class)->guardDemo('deals',(int)$r->deal_id);
+        if($kind==='invoices')app(AccountingSetup::class)->guardDemo('invoices',(int)$r->crm_invoice_id);
+        if($kind==='clearings')app(AccountingSetup::class)->guardDemo('payments',(int)$r->payment_id);
+        return $r;
     }
 
     protected function enrollment(int $entity, int $id, object $actor): object
     {
+        // Demo exclusions apply to later writes as well as initial enrollment.
         $deal = DB::table('accounting_sales_enrollments')->where('entity_id', $entity)->where('id', $id)->value('deal_id');
-        abort_unless($deal, 404); $d = $this->deal($deal, $actor);
+        abort_unless($deal, 404); app(AccountingSetup::class)->guardDemo('deals',(int)$deal); $d = $this->deal($deal, $actor);
         $r = $this->row('enrollments', $entity, $id, $actor);
         abort_unless($r->status === 'approved', 422, 'An independently approved source enrollment is required.');
         abort_unless(hash_equals($r->contract_sha256, $this->digest($this->contract($d))), 409, 'Enrolled contract changed; reconcile the source before continuing.');
@@ -145,6 +150,7 @@ class AccountingSalesPosting
             if ($prior) { abort_unless(hash_equals($prior->request_sha256, $hash), 409, 'Command key already used for another source request.'); return $prior->id; }
             $data = $v;
             if ($kind === 'enrollments') {
+                app(AccountingSetup::class)->guardDemo('deals',(int)$v['deal_id']);
                 $d = $this->deal($v['deal_id'], $actor); $this->cleanStart($d); $this->mappings($entity, $v);
                 abort_if(DB::table(self::TABLES[$kind])->where('deal_id', $d->id)->where('status', 'approved')->lockForUpdate()->first(), 409, 'This deal already has an authoritative entity enrollment.');
                 abort_unless($e->cutover_date && $e->cutover_approved_at && $v['starts_on'] >= $e->cutover_date, 503, 'An approved reconciled entity cutover is required before source enrollment.');
@@ -155,6 +161,7 @@ class AccountingSalesPosting
                 abort_unless($v['accounting_date'] >= $en->starts_on, 422, 'The accounting date precedes enrollment.');
                 if ($kind === 'invoices') {
                     abort_if(app(AccountingCustomerOpening::class)->adoption($en->id),422,'The original historical invoice is already represented; a new whole-contract invoice would duplicate it.');
+                    app(AccountingSetup::class)->guardDemo('invoices',(int)$v['crm_invoice_id']);
                     $ref = DB::table('invoices')->where('deal_id', $en->deal_id)->where('id', $v['crm_invoice_id'])->lockForUpdate()->first();
                     abort_unless($ref, 422, 'Choose an existing invoice reference for this enrolled deal.');
                     $d = $this->deal($en->deal_id, $actor); $terms = CommissionMath::terms($d);
@@ -168,6 +175,7 @@ class AccountingSalesPosting
                             'contract' => $this->contract($d), 'crm_invoice_reference' => $ref->name, 'tax_code' => (array) $tax,
                             'tax_point' => 'invoice', 'fiscal_submission' => 'not_submitted'], JSON_THROW_ON_ERROR)];
                 } elseif ($kind === 'clearings') {
+                    app(AccountingSetup::class)->guardDemo('payments',(int)$v['payment_id']);
                     $payment = DB::table('payments')->where('id', $v['payment_id'])->whereIn('payment_schedule_id', DB::table('payment_schedules')->where('deal_id', $en->deal_id)->select('id'))->lockForUpdate()->first();
                     abort_unless($payment && $v['cleared_on'] <= now('Africa/Cairo')->toDateString() && $v['cleared_on'] >= $payment->paid_date
                         && $v['accounting_date'] >= $v['cleared_on'] && $payment->paid_date >= $en->starts_on, 422, 'Clearing must identify an enrolled recorded payment and an actual nonfuture clearing date.');

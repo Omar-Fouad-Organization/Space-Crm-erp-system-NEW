@@ -332,6 +332,8 @@ class AccountingLedger
                 abort_unless((int) $j->created_by !== (int) $actor->id, 422, 'A different authorized employee must approve this journal.');
                 $changes += ['status' => 'approved', 'approved_by' => $actor->id, 'approved_at' => now()];
             } else {
+                app(AccountingSetup::class)->guardPosting($entity);
+                $setupDeal=DB::table('accounting_sales_events as ev')->join('accounting_sales_enrollments as en','en.id','=','ev.enrollment_id')->where('ev.journal_id',$j->id)->value('en.deal_id');if($setupDeal)app(AccountingSetup::class)->guardDemo('deals',(int)$setupDeal);
                 if($j->source_type==='historical_opening')$e=app(AccountingOpeningPosting::class)->beforePost($j,$actor);
                 abort_unless(config('accounting.posting_enabled') && $e->cutover_date && $e->cutover_approved_at, 503, 'Posting is disabled pending reviewed policy, cutover and opening reconciliation.');
                 abort_unless($j->accounting_date >= $e->cutover_date, 422, 'Journal precedes the approved cutover boundary.');

@@ -7,6 +7,11 @@ use Illuminate\Http\Request;
 
 class AccountingController extends Controller
 {
+    public function setupOverview(Request $r,\App\Services\AccountingSetup $s){return response()->json($s->overview($r->user()))->header('Cache-Control','private, no-store');}
+    public function setupSave(Request $r,\App\Services\AccountingSetup $s){return response()->json($s->save($r->all(),$r->user()),201);}
+    public function setupSubmit(int $revision,Request $r,\App\Services\AccountingSetup $s){abort_if(count($r->all())>0,422);$s->submit($revision,$r->user());return response()->json(['ok'=>true,'posting_enabled'=>false]);}
+    public function setupApprove(int $revision,Request $r,\App\Services\AccountingSetup $s){abort_if(array_diff(array_keys($r->all()),['entity_id']),422);$v=$r->validate(['entity_id'=>'required|integer|min:1']);$s->approve($revision,$v['entity_id'],$r->user());return response()->json(['ok'=>true,'posting_enabled'=>false]);}
+
     public function evidenceSources(int $entity,Request $r,\App\Services\AccountingEvidence $s){return response()->json($s->choices($entity,$r->user()));}
     public function evidenceOverview(int $entity,int $operation,Request $r,\App\Services\AccountingEvidence $s){return response()->json($s->overview($entity,$operation,$r->user()));}
     public function evidenceUpload(int $entity,int $operation,Request $r,\App\Services\AccountingEvidence $s){return response()->json(['id'=>$s->upload($entity,$operation,$r->all(),$r->user())],201);}
