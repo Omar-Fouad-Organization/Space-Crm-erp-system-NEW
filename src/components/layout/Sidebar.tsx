@@ -2,7 +2,7 @@ import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSystemSettings } from '@/contexts/SystemSettingsContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { 
+import {
   Briefcase,
   CreditCard,
   DollarSign,
@@ -24,7 +24,8 @@ import {
   Calendar,
   ChevronRight,
   Shield,
-  Crown
+  Crown,
+  Globe
 } from 'lucide-react';
 
 const menuSections = [
@@ -49,8 +50,10 @@ const menuSections = [
     title: 'Financial',
     items: [
       { name: 'Payments', path: '/payments', icon: CreditCard, description: 'Transaction tracking', page: 'payments' },
+      { name: 'Invoices', path: '/invoices', icon: FileText, description: 'Deal-linked invoices', page: 'invoices' },
       { name: 'Finance', path: '/finance', icon: DollarSign, description: 'Financial dashboard', page: 'finance' },
-      { name: 'Commissions', path: '/commissions', icon: Percent, description: 'Sales compensation', page: 'finance' },
+      { name: 'Finance & Accounting', path: '/accounting', icon: FileText, description: 'Accounts and reviewed journals', page: 'accounting' },
+      { name: 'Commissions', path: '/commissions', icon: Percent, description: 'Sales compensation', page: 'commissions' },
       { name: 'Proposals', path: '/proposals', icon: FileText, description: 'Client proposals & e-signatures', page: 'proposals' },
     ]
   },
@@ -62,15 +65,15 @@ const menuSections = [
       { name: 'User Management', path: '/users', icon: Users, description: 'User accounts & roles', page: 'user-management', roles: ['super_admin', 'hr'] },
       { name: 'Contracts', path: '/contracts', icon: FileText, description: 'Legal documents', page: 'contracts' },
       { name: 'Tasks', path: '/tasks', icon: SquareCheckBig, description: 'Operations tasks', page: 'tasks' },
-      { name: 'Chat', path: '/chat', icon: MessageSquare, description: 'Team communication', page: 'tasks' },
-      { name: 'Support', path: '/tickets', icon: Ticket, description: 'Client support', page: 'tasks' },
+      { name: 'Chat', path: '/chat', icon: MessageSquare, description: 'Team communication', page: 'chat' },
+      { name: 'Support', path: '/tickets', icon: Ticket, description: 'Client support', page: 'support' },
     ]
   },
   {
     title: 'Intelligence',
     items: [
       { name: 'Analytics', path: '/analytics', icon: ChartColumn, description: 'Business intelligence', page: 'analytics' },
-      { name: 'Advanced Features', path: '/advanced', icon: Brain, description: 'AI-powered CRM features', page: 'analytics', roles: ['super_admin', 'management'] },
+      { name: 'Advanced Features', path: '/advanced', icon: Brain, description: 'AI-powered CRM features', page: 'advanced', roles: ['super_admin', 'management'] },
       { name: 'Notifications', path: '/notifications', icon: Bell, description: 'Smart alerts', page: 'notifications' },
       { name: 'System', path: '/settings', icon: Settings, description: 'Configuration', page: 'settings', roles: ['super_admin'] },
     ]
@@ -83,6 +86,33 @@ const menuSections = [
       { name: 'Design System', path: '/design', icon: Palette, description: 'UI/UX color palette', page: 'settings', roles: ['super_admin'] },
       { name: 'Modern Delete', path: '/modern-delete', icon: TestTube, description: 'Modern delete button showcase', page: 'settings', roles: ['super_admin'] },
     ]
+  },
+  {
+    title: 'B2B Management',
+    items: [
+      {name:'B2B Overview',path:'/b2b/overview',icon:Users,description:'Participation and coordination',page:'b2b'},
+      {name:'Exhibitor Qualification',path:'/b2b/qualification',icon:FileText,description:'Evidence and manager decisions',page:'b2b-qualification'},
+      {name:'Buyer Sourcing Profiles',path:'/b2b/profiles',icon:Users,description:'Verified business requirements',page:'b2b-profiles'},
+      {name:'Matchmaking',path:'/b2b/matches',icon:Users,description:'Reviewed introductions',page:'b2b-matches'},
+      {name:'Meeting Scheduler',path:'/b2b/scheduler',icon:Calendar,description:'Availability and daily calendar',page:'b2b-scheduler'},
+      {name:'Meeting Results',path:'/b2b/results',icon:FileText,description:'Outcomes and follow-ups',page:'b2b-results'},
+    ],
+  },
+  {
+    title: 'Registrations & Enquiries',
+    items: [
+      {name:'Registrations & Enquiries',path:'/submissions',icon:FileText,description:'Intake and sales qualification',page:'submissions'},
+      {name:'Buyer Relations',path:'/buyers',icon:Users,description:'Applications and organizations',page:'buyers'},
+      {name:'Visitor Management',path:'/visitors',icon:Ticket,description:'Event registrations',page:'visitors'},
+      {name:'Registration Controls',path:'/registration-controls',icon:Settings,description:'Event-specific availability',page:'registration-controls'},
+      {name:'Registration Delivery',path:'/registration-delivery',icon:Bell,description:'Delivery and reconciliation',page:'registration-delivery'},
+    ]
+  },
+  {
+    title: 'Website Management',
+    items: [
+      { name: 'Website Management', path: '/website', icon: Globe, description: 'Public website CMS', page: 'website-management' },
+    ]
   }
 ];
 
@@ -90,9 +120,10 @@ export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { companyName } = useSystemSettings();
-  const { hasPageAccess, hasRole, roles } = useAuth();
+  const { hasPageAccess, hasRole, roles,logout,user } = useAuth();
 
   const canAccessMenuItem = (item: any) => {
+    if (item.page) return hasPageAccess(item.page);
     // Check if user has specific roles required for this item
     if (item.roles && item.roles.length > 0) {
       const hasRequiredRole = item.roles.some((role: string) => hasRole(role));
@@ -140,7 +171,7 @@ export function Sidebar() {
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6 custom-scrollbar">
 
-        {menuSections.map((section) => (
+        {menuSections.filter(section => !['Website Management','Registrations & Enquiries','B2B Management'].includes(section.title) || section.items.some(canAccessMenuItem)).map((section) => (
           <div key={section.title}>
 
             <div className="mb-3">
@@ -156,19 +187,19 @@ export function Sidebar() {
               {section.items.filter(canAccessMenuItem).map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.path);
-                
+
                 return (
                   <button
                     key={item.name}
                     onClick={() => navigate(item.path)}
                     className={`w-full flex items-center gap-3 px-4 py-2 text-left transition-all duration-300 group relative transform hover:scale-105 hover:translate-x-1 sidebar-item-glow rounded-lg ${
-                      active 
-                        ? 'bg-gradient-to-r from-slate-700 to-slate-600 text-white shadow-md' 
+                      active
+                        ? 'bg-gradient-to-r from-slate-700 to-slate-600 text-white shadow-md'
                         : 'text-white hover:bg-gradient-to-r hover:from-slate-700 hover:to-slate-600 hover:text-white hover:shadow-md'
                     }`}
                   >
                     <Icon className="h-4 w-4 flex-shrink-0" />
-                    
+
                     <div className="flex-1 min-w-0">
 
                       <div className="text-sm font-medium truncate">
@@ -210,14 +241,14 @@ export function Sidebar() {
                 admin
               </div>
               <div className="text-xs text-slate-300 truncate">
-                User • General
+                {user?.role}
               </div>
             </div>
 
           </div>
 
           {/* Sign Out */}
-          <button className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors">
+          <button onClick={()=>void logout()} className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors">
             <LogOut className="h-4 w-4" />
             Sign Out
           </button>

@@ -1,3 +1,5 @@
+import {useRecordOptions} from '@/hooks/useRecordOptions';
+import {useExhibitionField} from '@/components/forms/useExhibitionField';
 import React from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -37,19 +39,20 @@ const ticketFormSchema = z.object({
   client_id: z.string().min(1, 'Client is required'),
   deal_id: z.string().optional(),
   issue_type: z.enum(['technical', 'billing', 'general', 'complaint'], {
-    required_error: 'Issue type is required',
+    error: 'Issue type is required',
   }),
   priority: z.enum(['low', 'medium', 'high', 'urgent'], {
-    required_error: 'Priority is required',
+    error: 'Priority is required',
   }),
 });
 
 type TicketFormValues = z.infer<typeof ticketFormSchema>;
 
 interface CreateTicketDialogProps {
+  initialData?: any;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: CreateTicketForm) => void;
+  onSubmit: (data: CreateTicketForm) => Promise<boolean | void> | boolean | void;
 }
 
 // Mock data
@@ -64,7 +67,10 @@ const mockDeals = [
   { id: '2', name: 'Healthcare Summit - Platinum Sponsorship', client: 'MedTech Industries' },
 ];
 
-export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: CreateTicketDialogProps) {
+export default function CreateTicketDialog({ open, onOpenChange, onSubmit, initialData }: CreateTicketDialogProps) {
+  const exhibition=useExhibitionField(open,'ticket-exhibition',initialData);
+  const mockClients=useRecordOptions('clients',open);
+  const mockDeals=useRecordOptions('deals',open);
   const form = useForm<TicketFormValues>({
     resolver: zodResolver(ticketFormSchema),
     defaultValues: {
@@ -77,7 +83,9 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
     },
   });
 
-  const handleSubmit = (values: TicketFormValues) => {
+  React.useEffect(()=>{if(open&&initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});},[open,initialData,form]);
+
+  const handleSubmit = async (values: TicketFormValues) => {
     const ticketData: CreateTicketForm = {
       title: values.title,
       description: values.description,
@@ -87,7 +95,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
       priority: values.priority,
     };
 
-    onSubmit(ticketData);
+    if(await onSubmit({...ticketData,...exhibition.payload})===false)return;
     form.reset();
   };
 
@@ -100,7 +108,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Create Support Ticket</DialogTitle>
+          <DialogTitle>{initialData?'Edit Ticket':'Create Support Ticket'}</DialogTitle>
           <DialogDescription>
             Create a new support ticket for client issues or requests.
           </DialogDescription>
@@ -153,7 +161,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Client *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select client" />
@@ -178,7 +186,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Related Deal</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select deal (optional)" />
@@ -213,7 +221,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Issue Type *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select issue type" />
@@ -240,7 +248,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Priority *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select priority" />
@@ -262,12 +270,13 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit }: Cre
               />
             </div>
 
+            {exhibition.field}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={handleClose}>
                 Cancel
               </Button>
               <Button type="submit" className="crm-button-primary">
-                Create Ticket
+                {initialData?'Save Ticket':'Create Ticket'}
               </Button>
             </DialogFooter>
           </form>

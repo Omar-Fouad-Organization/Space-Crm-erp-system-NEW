@@ -1,10 +1,15 @@
+import {linkedBoothDeal,exhibitionProjection,moneyLabel,totalsLabel,metricLabel,recordedMetric,type MoneyGroups} from '@/lib/commercialViews';
+import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {api} from '@/crm/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import ExhibitorReadiness from '@/b2b/ExhibitorReadiness';
+import {useAuth} from '@/contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft,
@@ -65,7 +70,7 @@ interface ExpoData {
   tags?: string[];
   totalBooths: number;
   bookedBooths: number;
-  totalRevenue: number;
+  totalRevenue: MoneyGroups;
   occupancyRate: number;
   sponsors: number;
   attendees: number;
@@ -76,7 +81,7 @@ interface ExpoData {
 interface ExpoAnalytics {
   total_exhibitors: number;
   total_visitors: number;
-  revenue_generated: number;
+  revenue_generated: MoneyGroups;
   satisfaction_score: number;
   lead_conversions: number;
   networking_sessions: number;
@@ -93,133 +98,31 @@ interface ExpoEvent {
 }
 
 const ExpoDetail = () => {
+  const {can} = useAuth();
   const { expoId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const loadVersion=useRef(0);
   const [loading, setLoading] = useState(true);
   const [expoData, setExpoData] = useState<ExpoData | null>(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') || 'overview';
+  const activeTab = ['overview','exhibitors','timeline','analytics',...(can('b2b.readiness.view')?['readiness']:[])].includes(requestedTab) ? requestedTab : 'overview';
+  const setActiveTab = (value:string) => setSearchParams(previous => {const next=new URLSearchParams(previous);next.set('tab',value);return next;},{replace:true});
+  useEffect(() => {
+    if (loading || activeTab !== 'readiness') return;
+    const frame = requestAnimationFrame(() => document.getElementById('expo-detail-tabs')?.scrollIntoView({block:'start'}));
+    return () => cancelAnimationFrame(frame);
+  }, [activeTab, loading]);
 
   useEffect(() => {
     loadExpoData();
+    return ()=>{loadVersion.current++;};
   }, [expoId]);
 
-  const loadExpoData = async () => {
-    setLoading(true);
-    try {
-      // Mock expo data - replace with actual API call
-      const mockExpoData: ExpoData = {
-        id: expoId || '1',
-        expo_number: 'EXPO-2026-001',
-        name: 'Green Energy Expo 2026',
-        description: 'Leading sustainable energy exhibition showcasing the latest innovations in renewable energy, green technology, and environmental solutions. This comprehensive event brings together industry leaders, innovators, and sustainability advocates from around the world.',
-        theme: 'Sustainable Future',
-        start_date: '2026-03-15',
-        end_date: '2026-03-18',
-        city: 'Dubai',
-        country: 'UAE',
-        venue_name: 'Dubai World Trade Centre',
-        status: 'Active',
-        priority: 'High',
-        expected_visitors: 15000,
-        booth_count: 150,
-        budget: 2500000,
-        manager_name: 'Sarah Johnson',
-        organizer_name: 'Green Energy Alliance',
-        website_url: 'https://greenenergy-expo.com',
-        tags: ['renewable', 'sustainability', 'technology', 'innovation'],
-        totalBooths: 150,
-        bookedBooths: 142,
-        totalRevenue: 2840000,
-        occupancyRate: 94.7,
-        sponsors: 12,
-        attendees: 15000,
-        analytics: {
-          total_exhibitors: 142,
-          total_visitors: 15000,
-          revenue_generated: 2840000,
-          satisfaction_score: 4.6,
-          lead_conversions: 1250,
-          networking_sessions: 45
-        },
-        timeline: [
-          {
-            id: '1',
-            type: 'opening',
-            title: 'Exhibition Opening Ceremony',
-            description: 'Official opening ceremony with keynote speakers from leading renewable energy companies',
-            date: '2026-03-15T09:00:00Z',
-            user: 'Event Team',
-            status: 'completed'
-          },
-          {
-            id: '2',
-            type: 'setup',
-            title: 'Booth Setup Complete',
-            description: 'All 142 exhibitor booths setup and ready for visitors',
-            date: '2026-03-14T18:00:00Z',
-            user: 'Operations Team',
-            status: 'completed'
-          },
-          {
-            id: '3',
-            type: 'marketing',
-            title: 'Marketing Campaign Launch',
-            description: 'Launched comprehensive marketing campaign across digital and traditional channels',
-            date: '2026-02-01T10:00:00Z',
-            user: 'Marketing Team',
-            status: 'completed'
-          },
-          {
-            id: '4',
-            type: 'planning',
-            title: 'Final Planning Meeting',
-            description: 'Last coordination meeting before exhibition start with all stakeholders',
-            date: '2026-03-10T14:00:00Z',
-            user: 'Sarah Johnson',
-            status: 'completed'
-          },
-          {
-            id: '5',
-            type: 'event',
-            title: 'Sustainability Panel Discussion',
-            description: 'Panel discussion on the future of renewable energy with industry experts',
-            date: '2026-03-16T14:00:00Z',
-            user: 'Program Committee',
-            status: 'pending'
-          },
-          {
-            id: '6',
-            type: 'closing',
-            title: 'Exhibition Closing & Awards',
-            description: 'Closing ceremony with innovation awards and networking reception',
-            date: '2026-03-18T17:00:00Z',
-            user: 'Event Team',
-            status: 'pending'
-          }
-        ]
-      };
+  const loadExpoData = async()=>{const version=++loadVersion.current;setLoading(true);setExpoData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [expos,booths,deals]=await Promise.all(['exhibitions','booths','deals'].map(read));if(version!==loadVersion.current)return;const e=expos.find(e=>e.id===expoId);if(!e)throw new Error('Exhibition not found');const projection=exhibitionProjection(e,booths,deals);if(!meta.resources.deals){projection.totalRevenue=null;projection.sponsors=null as any;projection.exhibitors=null as any;}if(!meta.resources.booths){projection.totalBooths=null as any;projection.bookedBooths=null as any;projection.occupancyRate=null as any;}setExpoData({...e,...projection,attendees:recordedMetric(e.expected_visitors),tags:e.tags||[],analytics:{total_exhibitors:projection.exhibitors,total_visitors:recordedMetric(e.visitor_metrics?.registered),revenue_generated:projection.totalRevenue,satisfaction_score:recordedMetric(e.satisfaction_score),lead_conversions:recordedMetric(e.lead_conversions),networking_sessions:recordedMetric(e.networking_sessions)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Exhibition unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
 
-      setExpoData(mockExpoData);
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: "Failed to load exhibition data",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount || 0);
-  };
+  const formatCurrency = (amount:MoneyGroups) => totalsLabel(amount);
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -251,7 +154,7 @@ const ExpoDetail = () => {
     };
 
     const config = statusConfig[status as keyof typeof statusConfig] || statusConfig['Planning'];
-    
+
     return (
       <Badge className={`${config.color}`}>
         {config.icon}
@@ -412,10 +315,10 @@ const ExpoDetail = () => {
               <Users className="h-4 w-4 text-blue-600" />
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Total Visitors
+                  Registered Visitors
                 </p>
                 <p className="text-2xl font-bold">
-                  {expoData.analytics.total_visitors.toLocaleString()}
+                  {metricLabel(expoData.analytics.total_visitors)}
                 </p>
               </div>
               <Activity className="h-4 w-4 text-blue-600 ml-auto" />
@@ -431,7 +334,7 @@ const ExpoDetail = () => {
                   Lead Conversions
                 </p>
                 <p className="text-2xl font-bold">
-                  {expoData.analytics.lead_conversions}
+                  {metricLabel(expoData.analytics.lead_conversions)}
                 </p>
               </div>
               <Zap className="h-4 w-4 text-purple-600 ml-auto" />
@@ -447,7 +350,7 @@ const ExpoDetail = () => {
                   Networking Sessions
                 </p>
                 <p className="text-2xl font-bold">
-                  {expoData.analytics.networking_sessions}
+                  {metricLabel(expoData.analytics.networking_sessions)}
                 </p>
               </div>
               <Briefcase className="h-4 w-4 text-orange-600 ml-auto" />
@@ -463,7 +366,7 @@ const ExpoDetail = () => {
                   Satisfaction Score
                 </p>
                 <p className="text-2xl font-bold">
-                  {expoData.analytics.satisfaction_score}/5.0
+                  {metricLabel(expoData.analytics.satisfaction_score,"/5.0")}
                 </p>
               </div>
               <Award className="h-4 w-4 text-yellow-600 ml-auto" />
@@ -479,7 +382,7 @@ const ExpoDetail = () => {
                   Sponsors
                 </p>
                 <p className="text-2xl font-bold">
-                  {expoData.sponsors}
+                  {expoData.sponsors??'Not available'}
                 </p>
               </div>
               <Building2 className="h-4 w-4 text-green-600 ml-auto" />
@@ -535,12 +438,12 @@ const ExpoDetail = () => {
 
                 <div>
                   <span className="font-medium">Total Booths</span>
-                  <p className="text-muted-foreground">{expoData.totalBooths}</p>
+                  <p className="text-muted-foreground">{expoData.totalBooths??'Not available'}</p>
                 </div>
 
                 <div>
                   <span className="font-medium">Occupancy</span>
-                  <p className="text-muted-foreground">{expoData.occupancyRate.toFixed(1)}%</p>
+                  <p className="text-muted-foreground">{expoData.occupancyRate==null?'Not available':expoData.occupancyRate.toFixed(1)+'%'}</p>
                 </div>
 
               </div>
@@ -573,32 +476,32 @@ const ExpoDetail = () => {
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.analytics.total_exhibitors}</p>
+                  <p className="text-2xl font-bold">{metricLabel(expoData.analytics.total_exhibitors)}</p>
                   <p className="text-sm text-muted-foreground">Exhibitors</p>
                 </div>
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.analytics.total_visitors.toLocaleString()}</p>
+                  <p className="text-2xl font-bold">{metricLabel(expoData.analytics.total_visitors)}</p>
                   <p className="text-sm text-muted-foreground">Visitors</p>
                 </div>
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.analytics.lead_conversions}</p>
+                  <p className="text-2xl font-bold">{metricLabel(expoData.analytics.lead_conversions)}</p>
                   <p className="text-sm text-muted-foreground">Lead Conversions</p>
                 </div>
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.analytics.networking_sessions}</p>
+                  <p className="text-2xl font-bold">{metricLabel(expoData.analytics.networking_sessions)}</p>
                   <p className="text-sm text-muted-foreground">Networking Sessions</p>
                 </div>
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.analytics.satisfaction_score}/5.0</p>
+                  <p className="text-2xl font-bold">{metricLabel(expoData.analytics.satisfaction_score,"/5.0")}</p>
                   <p className="text-sm text-muted-foreground">Satisfaction Score</p>
                 </div>
 
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{expoData.sponsors}</p>
+                  <p className="text-2xl font-bold">{expoData.sponsors??'Not available'}</p>
                   <p className="text-sm text-muted-foreground">Sponsors</p>
                 </div>
 
@@ -628,24 +531,24 @@ const ExpoDetail = () => {
                 <div className="flex justify-between">
                   <span className="text-sm">Booth Occupancy:</span>
                   <span className="text-sm font-medium">
-                    {expoData.bookedBooths} / {expoData.totalBooths}
+                    {expoData.bookedBooths??'Not available'} / {expoData.totalBooths??'Not available'}
                   </span>
                 </div>
-                <Progress value={expoData.occupancyRate} className="h-2" />
+                <Progress value={expoData.occupancyRate??0} className="h-2" />
               </div>
 
               <div className="space-y-2 mt-4">
                 <div className="flex justify-between text-sm">
                   <span>Expected Attendees:</span>
-                  <span className="font-medium">{expoData.attendees.toLocaleString()}</span>
+                  <span className="font-medium">{metricLabel(expoData.attendees)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Sponsors:</span>
-                  <span className="font-medium">{expoData.sponsors}</span>
+                  <span className="font-medium">{expoData.sponsors??'Not available'}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Satisfaction:</span>
-                  <span className="font-medium">{expoData.analytics.satisfaction_score}/5.0</span>
+                  <span className="font-medium">{metricLabel(expoData.analytics.satisfaction_score,"/5.0")}</span>
                 </div>
               </div>
             </CardContent>
@@ -695,9 +598,9 @@ const ExpoDetail = () => {
               )}
               {expoData.website_url && (
                 <div className="pt-2">
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    variant="outline"
+                    size="sm"
                     className="w-full"
                     onClick={() => window.open(expoData.website_url, '_blank')}
                   >
@@ -738,10 +641,11 @@ const ExpoDetail = () => {
       </div>
 
       {/* Detailed Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+      <Tabs id="expo-detail-tabs" value={activeTab} onValueChange={setActiveTab} className="space-y-4" style={{scrollMarginTop:'6rem'}}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="exhibitors">Exhibitors</TabsTrigger>
+          {can('b2b.readiness.view') && <TabsTrigger value="readiness">Operational readiness</TabsTrigger>}
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
         </TabsList>
@@ -768,11 +672,11 @@ const ExpoDetail = () => {
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Total Booths:</span>
-                  <span className="font-medium">{expoData.totalBooths}</span>
+                  <span className="font-medium">{expoData.totalBooths??'Not available'}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Booked Booths:</span>
-                  <span className="font-medium">{expoData.bookedBooths}</span>
+                  <span className="font-medium">{expoData.bookedBooths??'Not available'}</span>
                 </div>
               </CardContent>
             </Card>
@@ -787,19 +691,19 @@ const ExpoDetail = () => {
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Occupancy Rate:</span>
-                  <span className="font-medium">{expoData.occupancyRate.toFixed(1)}%</span>
+                  <span className="font-medium">{expoData.occupancyRate==null?'Not available':expoData.occupancyRate.toFixed(1)+'%'}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Expected Visitors:</span>
-                  <span className="font-medium">{expoData.attendees.toLocaleString()}</span>
+                  <span className="font-medium">{metricLabel(expoData.attendees)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Sponsors:</span>
-                  <span className="font-medium">{expoData.sponsors}</span>
+                  <span className="font-medium">{expoData.sponsors??'Not available'}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>Satisfaction:</span>
-                  <span className="font-medium">{expoData.analytics.satisfaction_score}/5.0</span>
+                  <span className="font-medium">{metricLabel(expoData.analytics.satisfaction_score,"/5.0")}</span>
                 </div>
               </CardContent>
             </Card>
@@ -825,6 +729,7 @@ const ExpoDetail = () => {
             </CardContent>
           </Card>
         </TabsContent>
+        {can('b2b.readiness.view') && expoId && <TabsContent value="readiness"><ExhibitorReadiness key={expoId} event={expoId}/></TabsContent>}
         <TabsContent value="timeline" className="space-y-4">
           <Card>
             <CardHeader>
@@ -882,10 +787,10 @@ const ExpoDetail = () => {
                   <Users className="h-4 w-4 text-blue-600" />
                   <div>
                     <p className="text-sm font-medium text-muted-foreground">
-                      Total Visitors
+                      Registered Visitors
                     </p>
                     <p className="text-2xl font-bold">
-                      {expoData.analytics.total_visitors.toLocaleString()}
+                      {metricLabel(expoData.analytics.total_visitors)}
                     </p>
                   </div>
                   <Activity className="h-4 w-4 text-blue-600 ml-auto" />
@@ -901,7 +806,7 @@ const ExpoDetail = () => {
                       Lead Conversions
                     </p>
                     <p className="text-2xl font-bold">
-                      {expoData.analytics.lead_conversions}
+                      {metricLabel(expoData.analytics.lead_conversions)}
                     </p>
                   </div>
                   <Zap className="h-4 w-4 text-purple-600 ml-auto" />
@@ -917,7 +822,7 @@ const ExpoDetail = () => {
                       Satisfaction Score
                     </p>
                     <p className="text-2xl font-bold">
-                      {expoData.analytics.satisfaction_score}/5.0
+                      {metricLabel(expoData.analytics.satisfaction_score,"/5.0")}
                     </p>
                   </div>
                   <Award className="h-4 w-4 text-yellow-600 ml-auto" />

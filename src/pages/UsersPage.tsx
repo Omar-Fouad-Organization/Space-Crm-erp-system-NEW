@@ -1,11 +1,14 @@
+import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {api} from '@/crm/api';
+import {toast} from '@/hooks/use-toast';
 import React, { useState } from 'react';
-import { 
-  Plus, 
-  Search, 
-  Filter, 
-  MoreHorizontal, 
-  Eye, 
-  Edit, 
+import {
+  Plus,
+  Search,
+  Filter,
+  MoreHorizontal,
+  Eye,
+  Edit,
   Trash2,
   User,
   Shield,
@@ -47,95 +50,13 @@ import {
 import { User as UserType, UserRole, AuditLog } from '@/types';
 import CreateUserDialog from '@/components/users/CreateUserDialog';
 import { format } from 'date-fns';
+import {AuthorizationPanel} from '@/components/users/AuthorizationPanel';
+import {usePrivilegeConfirmation} from '@/components/users/usePrivilegeConfirmation';
 
 // Mock data
-const mockUsers: (UserType & { last_login?: string })[] = [
-  {
-    id: '1',
-    email: 'admin@spaceorganizing.com',
-    full_name: 'John Admin',
-    role: 'super_admin',
-    status: 'active',
-    created_at: '2024-01-01T00:00:00Z',
-    updated_at: '2024-01-17T00:00:00Z',
-    last_login: '2024-01-17T08:30:00Z'
-  },
-  {
-    id: '2',
-    email: 'sarah.johnson@spaceorganizing.com',
-    full_name: 'Sarah Johnson',
-    role: 'sales_executive',
-    status: 'active',
-    created_at: '2024-01-02T00:00:00Z',
-    updated_at: '2024-01-17T00:00:00Z',
-    last_login: '2024-01-17T09:15:00Z'
-  },
-  {
-    id: '3',
-    email: 'mike.rodriguez@spaceorganizing.com',
-    full_name: 'Mike Rodriguez',
-    role: 'sales_manager',
-    status: 'active',
-    created_at: '2024-01-03T00:00:00Z',
-    updated_at: '2024-01-17T00:00:00Z',
-    last_login: '2024-01-17T07:45:00Z'
-  },
-  {
-    id: '4',
-    email: 'lisa.chen@spaceorganizing.com',
-    full_name: 'Lisa Chen',
-    role: 'finance_manager',
-    status: 'active',
-    created_at: '2024-01-04T00:00:00Z',
-    updated_at: '2024-01-17T00:00:00Z',
-    last_login: '2024-01-16T16:20:00Z'
-  },
-  {
-    id: '5',
-    email: 'david.kim@spaceorganizing.com',
-    full_name: 'David Kim',
-    role: 'operations',
-    status: 'inactive',
-    created_at: '2024-01-05T00:00:00Z',
-    updated_at: '2024-01-10T00:00:00Z',
-    last_login: '2024-01-10T14:30:00Z'
-  }
-];
 
-const mockAuditLogs: (AuditLog & { user?: { full_name: string } })[] = [
-  {
-    id: '1',
-    user_id: '1',
-    action: 'user_created',
-    table_name: 'users',
-    record_id: '5',
-    new_values: { full_name: 'David Kim', role: 'operations' },
-    created_at: '2024-01-17T10:30:00Z',
-    user: { full_name: 'John Admin' }
-  },
-  {
-    id: '2',
-    user_id: '2',
-    action: 'deal_status_updated',
-    table_name: 'deals',
-    record_id: '1',
-    old_values: { status: 'meeting' },
-    new_values: { status: 'terms_finalized' },
-    created_at: '2024-01-17T09:45:00Z',
-    user: { full_name: 'Sarah Johnson' }
-  },
-  {
-    id: '3',
-    user_id: '3',
-    action: 'payment_marked_paid',
-    table_name: 'payments',
-    record_id: '1',
-    old_values: { status: 'pending' },
-    new_values: { status: 'paid', paid_date: '2024-01-17' },
-    created_at: '2024-01-17T08:15:00Z',
-    user: { full_name: 'Mike Rodriguez' }
-  }
-];
+
+
 
 const getRoleColor = (role: UserRole) => {
   const colors = {
@@ -180,33 +101,29 @@ const getStatusIcon = (status: string) => {
 };
 
 export default function UsersPage() {
-  const [users, setUsers] = useState(mockUsers);
-  const [auditLogs] = useState(mockAuditLogs);
+  const [tab,setTab]=useState('users'),[permissionsUser,setPermissionsUser]=useState<string>();
+  const confirmation=usePrivilegeConfirmation();
+  const [editingUser,setEditingUser]=useState<any>(null);
+  const [users, setUsers] = useState<any[]>([]);
+  const [auditLogs,setAuditLogs] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showCreateDialog, setShowCreateDialog] = useState(false);
 
+  React.useEffect(()=>{apiAll('users').then(setUsers).catch(error=>toast({title:'Load failed',description:error.message,variant:'destructive'}));api<any>('audit').then(r=>setAuditLogs(r.data.map((a:any)=>({...a,id:String(a.id),user:{full_name:a.user_name},timestamp:a.created_at,entity_type:a.resource,entity_id:String(a.record_id),details:a.action})))).catch(()=>{});},[]);
+  const userStatus=async(user:any,status:string)=>{try{const credentials=await confirmation.confirm();if(!credentials)return;const row=await apiSave('users',{status,...credentials},user.id);setUsers(prev=>prev.map(u=>u.id===row.id?row:u));}catch(error){toast({title:'Update failed',description:(error as Error).message,variant:'destructive'});}};
+  const deleteUser=async(user:any)=>{try{const credentials=await confirmation.confirm();if(!credentials)return;await apiRemove('users',user.id,credentials);setUsers(prev=>prev.filter(u=>u.id!==user.id));}catch(error){toast({title:'Delete failed',description:(error as Error).message,variant:'destructive'});}};
   const filteredUsers = users.filter(user => {
     const matchesSearch = user.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                          user.email.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesRole = roleFilter === 'all' || user.role === roleFilter;
     const matchesStatus = statusFilter === 'all' || user.status === statusFilter;
-    
+
     return matchesSearch && matchesRole && matchesStatus;
   });
 
-  const handleCreateUser = (userData: any) => {
-    const newUser: UserType = {
-      id: Date.now().toString(),
-      ...userData,
-      status: 'active',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    setUsers([...users, newUser]);
-    setShowCreateDialog(false);
-  };
+  const handleCreateUser = async(userData:any)=>{try{const credentials=await confirmation.confirm();if(!credentials)return false;const row=await apiSave('users',{...userData,...credentials},editingUser?.id);setUsers(prev=>editingUser?prev.map(u=>u.id===row.id?row:u):[...prev,row]);setEditingUser(null);setShowCreateDialog(false);return true;}catch(error){toast({title:'User not saved',description:(error as Error).message,variant:'destructive'});return false;}};
 
   // Calculate user stats
   const userStats = {
@@ -227,7 +144,7 @@ export default function UsersPage() {
     { value: 'finance_officer', label: 'Finance Officer' },
     { value: 'operations', label: 'Operations' },
     { value: 'support', label: 'Support' },
-    { value: 'client', label: 'Client' }
+    { value: 'hr', label: 'Human Resources' }
   ];
 
   return (
@@ -238,7 +155,7 @@ export default function UsersPage() {
           <h1 className="text-3xl font-semibold text-crm-primary-text">User Management</h1>
           <p className="text-crm-secondary-text">Manage system users, roles, and permissions</p>
         </div>
-        <Button onClick={() => setShowCreateDialog(true)} className="crm-button-primary">
+        <Button onClick={() => {setEditingUser(null);setShowCreateDialog(true);}} className="crm-button-primary">
           <Plus className="h-4 w-4 mr-2" />
           Create User
         </Button>
@@ -284,7 +201,7 @@ export default function UsersPage() {
         </Card>
       </div>
 
-      <Tabs defaultValue="users" className="space-y-6">
+      <Tabs value={tab} onValueChange={setTab} className="space-y-6">
         <TabsList>
           <TabsTrigger value="users">Users ({userStats.total})</TabsTrigger>
           <TabsTrigger value="audit">Audit Logs</TabsTrigger>
@@ -411,33 +328,27 @@ export default function UsersPage() {
                           <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem>
-                              <Eye className="mr-2 h-4 w-4" />
+                            <DropdownMenuItem onClick={()=>{setEditingUser(user);setShowCreateDialog(true);}}><Eye className="mr-2 h-4 w-4" />
                               View Profile
                             </DropdownMenuItem>
-                            <DropdownMenuItem>
-                              <Edit className="mr-2 h-4 w-4" />
+                            <DropdownMenuItem onClick={()=>{setEditingUser(user);setShowCreateDialog(true);}}><Edit className="mr-2 h-4 w-4" />
                               Edit User
                             </DropdownMenuItem>
-                            <DropdownMenuItem>
-                              <Settings className="mr-2 h-4 w-4" />
+                            <DropdownMenuItem onClick={()=>{setPermissionsUser(user.id);setTab('permissions');}}><Settings className="mr-2 h-4 w-4" />
                               Manage Permissions
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             {user.status === 'active' ? (
-                              <DropdownMenuItem>
-                                <XCircle className="mr-2 h-4 w-4" />
+                              <DropdownMenuItem onClick={()=>{void userStatus(user,'inactive');}}><XCircle className="mr-2 h-4 w-4" />
                                 Deactivate User
                               </DropdownMenuItem>
                             ) : (
-                              <DropdownMenuItem>
-                                <CheckCircle className="mr-2 h-4 w-4" />
+                              <DropdownMenuItem onClick={()=>{void userStatus(user,'active');}}><CheckCircle className="mr-2 h-4 w-4" />
                                 Activate User
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-red-600">
-                              <Trash2 className="mr-2 h-4 w-4" />
+                            <DropdownMenuItem className="text-red-600" onClick={()=>{void deleteUser(user);}}><Trash2 className="mr-2 h-4 w-4" />
                               Delete User
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -501,50 +412,19 @@ export default function UsersPage() {
         </TabsContent>
 
         <TabsContent value="permissions" className="space-y-6">
-          <Card className="crm-card">
-            <CardHeader>
-              <CardTitle>Role-Based Permissions</CardTitle>
-              <CardDescription>
-                Configure permissions for different user roles
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-6">
-                {roles.map((role) => (
-                  <div key={role.value} className="border border-crm-border rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center space-x-2">
-                        {getRoleIcon(role.value)}
-                        <h3 className="font-medium text-crm-primary-text">{role.label}</h3>
-                        <Badge className={getRoleColor(role.value)}>
-                          {users.filter(u => u.role === role.value).length} users
-                        </Badge>
-                      </div>
-                      <Button variant="outline" size="sm">
-                        <Settings className="h-4 w-4 mr-2" />
-                        Configure
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                      <div className="text-crm-secondary-text">• View Dashboard</div>
-                      <div className="text-crm-secondary-text">• Manage Clients</div>
-                      <div className="text-crm-secondary-text">• Create Deals</div>
-                      <div className="text-crm-secondary-text">• View Reports</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+          <AuthorizationPanel initialUserId={permissionsUser}/>
         </TabsContent>
       </Tabs>
 
       {/* Create User Dialog */}
       <CreateUserDialog
+        key={editingUser?.id||'new-user'}
+        initialData={editingUser}
         open={showCreateDialog}
         onOpenChange={setShowCreateDialog}
         onSubmit={handleCreateUser}
       />
+      {confirmation.dialog}
     </div>
   );
 }

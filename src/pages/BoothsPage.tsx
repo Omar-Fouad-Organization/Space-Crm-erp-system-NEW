@@ -1,3 +1,7 @@
+import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
+import {moneyGroups,totalsLabel} from '@/lib/commercialViews';
+import {authorizeExport} from '@/crm/api';
+import {useQuickCreate} from '@/hooks/useQuickCreate';
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -60,6 +64,7 @@ const Booths = () => {
   const [booths, setBooths] = useState<Booth[]>([]);
   const [loading, setLoading] = useState(true);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  useQuickCreate(()=>setCreateDialogOpen(true));
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [actionsDialogOpen, setActionsDialogOpen] = useState(false);
   const [selectedBooth, setSelectedBooth] = useState<Booth | null>(null);
@@ -74,13 +79,13 @@ const Booths = () => {
       console.log('🏢 Booths: Loading booths from database...');
       const data = await boothService.getAll();
       console.log('✅ Booths: Loaded booths:', data?.length, data);
-      
+
       if (!data || data.length === 0) {
         console.log('📝 Booths: No booths found in database, showing empty state');
         setBooths([]);
         return;
       }
-      
+
       console.log('✅ Booths: Set booths data:', data);
       setBooths(data);
     } catch (error) {
@@ -99,26 +104,26 @@ const Booths = () => {
   const handleDeleteBooth = async (boothId: string) => {
     try {
       console.log('🗑️ Booths: Deleting booth with ID:', boothId);
-      
+
       // Remove from local state immediately for better UX
       const originalBooths = booths;
       setBooths(prevBooths => prevBooths.filter(booth => booth.id !== boothId));
-      
+
       // Try to delete from backend database
       await boothService.delete(boothId);
       console.log('✅ Booths: Delete successful');
-      
+
       toast({
         title: "Booth Deleted",
         description: "Booth has been permanently removed from the system",
       });
-      
+
       // Trigger expo booth count refresh if function is available
       if ((window as any).refreshExpoBoothCounts) {
         console.log('🔄 Triggering expo booth count refresh after booth deletion');
         (window as any).refreshExpoBoothCounts();
       }
-      
+
       // Force reload to ensure consistency
       setTimeout(() => {
         loadBooths();
@@ -138,17 +143,17 @@ const Booths = () => {
   const handleStatusChange = async (boothId: string, newStatus: string) => {
     try {
       console.log('🔄 Booths: Updating booth status:', boothId, newStatus);
-      
+
       // Update local state immediately
-      setBooths(prevBooths => 
-        prevBooths.map(booth => 
+      setBooths(prevBooths =>
+        prevBooths.map(booth =>
           booth.id === boothId ? { ...booth, status: newStatus } : booth
         )
       );
-      
+
       // Update in database
       await boothService.updateStatus(boothId, newStatus);
-      
+
       toast({
         title: "Status Updated",
         description: `Booth status changed to ${newStatus}`,
@@ -176,8 +181,9 @@ const Booths = () => {
     setActionsDialogOpen(true);
   };
 
-  const exportBooths = () => {
+  const exportBooths = async () => {
     try {
+      await authorizeExport('booths',filteredBooths.map(row=>row.id));
       const csvContent = [
         // CSV Header
         ['Booth Number', 'Booth Code', 'Exhibition', 'Hall', 'Zone', 'Size (sqm)', 'Type', 'Status', 'Total Price', 'Assigned Company'].join(','),
@@ -221,7 +227,7 @@ const Booths = () => {
 
   // Filter booths based on search and filters
   const filteredBooths = booths.filter(booth => {
-    const matchesSearch = !searchTerm || 
+    const matchesSearch = !searchTerm ||
       booth.booth_code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       booth.booth_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       booth.expo_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -244,7 +250,7 @@ const Booths = () => {
     occupied: booths.filter(b => b.status === 'Occupied').length,
     maintenance: booths.filter(b => b.status === 'Maintenance').length,
     totalArea: booths.reduce((sum, booth) => sum + (booth.size_sqm || 0), 0),
-    totalRevenue: booths.reduce((sum, booth) => sum + (booth.total_price || 0), 0)
+    totalRevenue: moneyGroups(booths, 'total_price')
   };
 
   const getStatusIcon = (status: string) => {
@@ -303,7 +309,7 @@ const Booths = () => {
             <h1 className="text-3xl font-bold text-gray-900">
               <Building2 className="inline-block h-8 w-8 mr-3 text-blue-600" />
               Booth Management
-            </h1>
+            </h1><WorkflowLinks sections={["floorplan"]}/>
 
             <p className="text-gray-600 mt-1">
               Manage exhibition booths, assignments, and availability
@@ -349,7 +355,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -367,7 +373,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -385,7 +391,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -403,7 +409,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -421,7 +427,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -439,7 +445,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -461,7 +467,7 @@ const Booths = () => {
 
             </CardContent>
           </Card>
-          
+
           <Card>
             <CardContent className="p-4 text-center">
 
@@ -474,7 +480,7 @@ const Booths = () => {
               </div>
 
               <div className="text-2xl font-bold text-gray-900">
-                {formatCurrency(stats.totalRevenue)}
+                <span style={{display: 'block', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere'}}>{totalsLabel(stats.totalRevenue).replaceAll('\u00a0', ' ')}</span>
               </div>
 
             </CardContent>
@@ -501,7 +507,7 @@ const Booths = () => {
               </div>
 
               <div className="flex items-center space-x-3">
-              
+
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                   <SelectTrigger className="w-48">
                     <Filter className="h-4 w-4 mr-2" />
@@ -517,7 +523,7 @@ const Booths = () => {
                     <SelectItem value="Unavailable">Unavailable</SelectItem>
                   </SelectContent>
                 </Select>
-                
+
                 <Select value={typeFilter} onValueChange={setTypeFilter}>
                   <SelectTrigger className="w-48">
                     <Filter className="h-4 w-4 mr-2" />
@@ -534,7 +540,7 @@ const Booths = () => {
                     <SelectItem value="Custom">Custom</SelectItem>
                   </SelectContent>
                 </Select>
-                
+
                 <div className="flex items-center space-x-2">
 
                   <Button
@@ -588,7 +594,7 @@ const Booths = () => {
               </h3>
 
               <p className="text-gray-600 mb-6">
-                {booths.length === 0 
+                {booths.length === 0
                   ? "Create your first booth to get started with booth management"
                   : "Try adjusting your search criteria or filters"
                 }
@@ -662,7 +668,7 @@ const Booths = () => {
 
                 </CardHeader>
                 <CardContent className="pt-0">
-                
+
                   {/* Location Info */}
                   <div className="flex items-center text-sm text-gray-600 mb-3">
                     <MapPin className="h-4 w-4 mr-2 text-gray-400" />
@@ -770,7 +776,7 @@ const Booths = () => {
 
                   )}
                 </CardContent>
-                
+
                 {/* Card Footer with Actions */}
                 <div className="px-6 pb-4 pt-2 border-t bg-gray-50">
 
@@ -832,18 +838,7 @@ const Booths = () => {
         )}
 
         {/* Dialogs */}
-        <CreateBoothDialog
-          isOpen={createDialogOpen}
-          onClose={() => setCreateDialogOpen(false)}
-          onSuccess={loadBooths}
-        />
-        
-        <EditBoothDialog
-          isOpen={editDialogOpen}
-          onClose={() => setEditDialogOpen(false)}
-          onSuccess={loadBooths}
-          booth={selectedBooth}
-        />
+
 
         {/* Actions Dialog */}
         <Dialog open={actionsDialogOpen} onOpenChange={setActionsDialogOpen}>
@@ -854,7 +849,7 @@ const Booths = () => {
                 Booth Actions: {selectedBooth?.booth_code}
               </DialogTitle>
             </DialogHeader>
-            
+
             {selectedBooth && (
               <div className="space-y-6">
 
@@ -1061,13 +1056,13 @@ const Booths = () => {
           onSuccess={() => {
             setCreateDialogOpen(false);
             loadBooths(); // Refresh booth list
-            
+
             // Trigger expo booth count refresh if function is available
             if ((window as any).refreshExpoBoothCounts) {
               console.log('🔄 Triggering expo booth count refresh after booth creation');
               (window as any).refreshExpoBoothCounts();
             }
-            
+
             toast({
               title: "Booth Created",
               description: "New booth has been created and expo booth counts updated",
@@ -1087,7 +1082,7 @@ const Booths = () => {
               setEditDialogOpen(false);
               setSelectedBooth(null);
               loadBooths(); // Refresh booth list
-              
+
               // Trigger expo booth count refresh if function is available
               if ((window as any).refreshExpoBoothCounts) {
                 console.log("🔄 Triggering expo booth count refresh after booth update");

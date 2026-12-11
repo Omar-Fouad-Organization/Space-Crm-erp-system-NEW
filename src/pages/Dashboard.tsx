@@ -1,8 +1,13 @@
+import {dashboardProjection,dashboardRecords,moneyLabel} from '@/lib/commercialViews';
+import {useNavigate} from 'react-router-dom';
+import {toast} from '@/hooks/use-toast';
+import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {api,exportCsv} from '@/crm/api';
 import React, { useState } from 'react';
-import { 
-  TrendingUp, 
-  Users, 
-  DollarSign, 
+import {
+  TrendingUp,
+  Users,
+  DollarSign,
   Calendar,
   ArrowUpRight,
   ArrowDownRight,
@@ -42,108 +47,15 @@ import {
 import { DashboardKPI, Deal, DealStatus } from '@/types';
 
 // Mock data for demonstration
-const kpiData: DashboardKPI[] = [
-  {
-    label: 'Total Revenue',
-    value: '$2,847,500',
-    change: 12.5,
-    trend: 'up',
-    format: 'currency'
-  },
-  {
-    label: 'Active Deals',
-    value: '47',
-    change: -3.2,
-    trend: 'down',
-    format: 'number'
-  },
-  {
-    label: 'Conversion Rate',
-    value: '68.4%',
-    change: 5.1,
-    trend: 'up',
-    format: 'percentage'
-  },
-  {
-    label: 'Active Clients',
-    value: '234',
-    change: 8.7,
-    trend: 'up',
-    format: 'number'
-  }
-];
 
-const revenueData = [
-  { month: 'Jan', revenue: 245000, deals: 12 },
-  { month: 'Feb', revenue: 289000, deals: 15 },
-  { month: 'Mar', revenue: 324000, deals: 18 },
-  { month: 'Apr', revenue: 378000, deals: 22 },
-  { month: 'May', revenue: 445000, deals: 28 },
-  { month: 'Jun', revenue: 512000, deals: 31 }
-];
 
-const dealStatusData = [
-  { name: 'Lead Created', value: 15, color: '#E4E7EC' },
-  { name: 'Talking', value: 12, color: '#2BB0E6' },
-  { name: 'Meeting', value: 8, color: '#10B981' },
-  { name: 'Strategy Proposal', value: 6, color: '#F59E0B' },
-  { name: 'Terms Finalized', value: 4, color: '#8B5CF6' },
-  { name: 'Closed Won', value: 18, color: '#059669' }
-];
 
-const topDeals = [
-  {
-    id: '1',
-    name: 'Tech Expo 2024 - Premium Booth',
-    client: 'TechCorp Solutions',
-    value: 125000,
-    status: 'terms_finalized' as DealStatus,
-    probability: 85,
-    close_date: '2024-02-15'
-  },
-  {
-    id: '2',
-    name: 'Healthcare Summit - Platinum Sponsorship',
-    client: 'MedTech Industries',
-    value: 89000,
-    status: 'strategy_proposal' as DealStatus,
-    probability: 70,
-    close_date: '2024-02-20'
-  },
-  {
-    id: '3',
-    name: 'Green Energy Expo - Gold Package',
-    client: 'EcoSolutions Ltd',
-    value: 67000,
-    status: 'meeting' as DealStatus,
-    probability: 60,
-    close_date: '2024-02-28'
-  }
-];
 
-const upcomingTasks = [
-  {
-    id: '1',
-    title: 'Follow up with TechCorp on contract terms',
-    due_date: '2024-01-18',
-    priority: 'high' as const,
-    deal: 'Tech Expo 2024'
-  },
-  {
-    id: '2',
-    title: 'Prepare proposal for MedTech Industries',
-    due_date: '2024-01-19',
-    priority: 'medium' as const,
-    deal: 'Healthcare Summit'
-  },
-  {
-    id: '3',
-    title: 'Schedule meeting with EcoSolutions',
-    due_date: '2024-01-20',
-    priority: 'medium' as const,
-    deal: 'Green Energy Expo'
-  }
-];
+
+
+
+
+
 
 const getStatusColor = (status: DealStatus) => {
   const colors = {
@@ -172,8 +84,26 @@ const getPriorityColor = (priority: 'low' | 'medium' | 'high' | 'urgent') => {
 };
 
 export default function Dashboard() {
-  const [selectedExpo, setSelectedExpo] = useState('all');
-  const [dateRange, setDateRange] = useState('6m');
+  const navigate=useNavigate();
+  const [selectedExpo,setSelectedExpo]=useState('all'),[dateRange,setDateRange]=useState('6m');
+  const [raw,setRaw]=useState<any>(null),[expos,setExpos]=useState<any[]>([]);
+  const [kpiData,setKpis]=useState<DashboardKPI[]>([]);
+  const [revenueData,setRevenue]=useState<any[]>([]),[dealStatusData,setPipeline]=useState<any[]>([]),[topDeals,setTopDeals]=useState<any[]>([]),[upcomingTasks,setUpcomingTasks]=useState<any[]>([]);
+  React.useEffect(()=>{let active=true;apiMetadata().then(meta=>dashboardRecords(meta,apiAll,()=>api<any>('workspace/cash-movements').then(r=>r.data))).then(records=>{if(active){setRaw(records);setExpos(records.exhibitions);}}).catch(error=>toast({title:'Dashboard unavailable',description:error.message,variant:'destructive'}));return()=>{active=false;};},[]);
+  React.useEffect(()=>{
+    if(!raw)return;
+    const start=new Date();start.setMonth(start.getMonth()-({ '1m':1,'3m':3,'6m':6,'1y':12 }[dateRange]||6));const cutoff=start.toISOString().slice(0,10);
+    const projection=dashboardProjection(raw,selectedExpo,cutoff);
+    const {deals,ids,won,open}=projection;
+    const financial=raw.meta.authorization?.permissions['dashboard.financial_view']?.allowed===true;
+    const revenue=projection.revenue?.[raw.meta.settings.currency]??0;
+    const clients=raw.clients.filter(c=>c.status==='Active'&&(selectedExpo==='all'||deals.some(d=>d.client_id===c.id)));
+    setKpis([{label:'Total Revenue',value:raw.meta.resources.deals&&financial&&projection.revenue!==null?new Intl.NumberFormat('en-US',{style:'currency',currency:raw.meta.settings.currency}).format(revenue):'—',change:0,trend:'up',format:'currency'},{label:'Active Deals',value:raw.meta.resources.deals?String(open.length):'—',change:0,trend:'up',format:'number'},{label:'Conversion Rate',value:raw.meta.resources.deals?(deals.length?won.length/deals.length*100:0).toFixed(1)+'%':'—',change:0,trend:'up',format:'percentage'},{label:'Active Clients',value:raw.meta.resources.clients?String(clients.length):'—',change:0,trend:'up',format:'number'}]);
+    setPipeline([...new Set(deals.map(d=>d.stage))].map(stage=>({name:String(stage).replaceAll('_',' '),value:deals.filter(d=>d.stage===stage).length,color:stage==='closed_won'?'#059669':'#2BB0E6'})));
+    setTopDeals(projection.topDeals.map(d=>({...d,name:d.title,client:d.client_name,value:d.deal_value,status:d.stage})));
+    setUpcomingTasks(raw.tasks.filter(t=>!['completed','cancelled'].includes(t.status)&&(selectedExpo==='all'||ids.has(t.deal_id))).sort((a,b)=>String(a.due_date).localeCompare(String(b.due_date))).slice(0,3).map(t=>({...t,deal:t.deal_id_label||''})));
+    setRevenue(projection.revenueData);
+  },[raw,selectedExpo,dateRange]);
 
   return (
     <div className="space-y-6">
@@ -190,9 +120,7 @@ export default function Dashboard() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Expos</SelectItem>
-              <SelectItem value="tech-expo-2024">Tech Expo 2024</SelectItem>
-              <SelectItem value="healthcare-summit">Healthcare Summit</SelectItem>
-              <SelectItem value="green-energy-expo">Green Energy Expo</SelectItem>
+              {expos.map(expo=><SelectItem key={expo.id} value={expo.id}>{expo.name}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={dateRange} onValueChange={setDateRange}>
@@ -206,7 +134,7 @@ export default function Dashboard() {
               <SelectItem value="1y">1 Year</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={()=>exportCsv('dashboard',kpiData.map((kpi,id)=>({id,name:kpi.label,value:kpi.value})),['name','value'])}>
             <Download className="h-4 w-4 mr-2" />
             Export
           </Button>
@@ -245,7 +173,7 @@ export default function Dashboard() {
         <Card className="crm-card">
           <CardHeader>
             <CardTitle>Revenue Trend</CardTitle>
-            <CardDescription>Monthly revenue and deal count</CardDescription>
+            <CardDescription>{raw&&!raw.canCash?'Financial trend unavailable for your permissions':'Monthly revenue and deal count'}</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
@@ -253,18 +181,18 @@ export default function Dashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
                 <XAxis dataKey="month" stroke="#667085" />
                 <YAxis stroke="#667085" />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#FFFFFF', 
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#FFFFFF',
                     border: '1px solid #E4E7EC',
                     borderRadius: '8px'
                   }}
                 />
-                <Area 
-                  type="monotone" 
-                  dataKey="revenue" 
-                  stroke="#2BB0E6" 
-                  fill="#2BB0E6" 
+                <Area
+                  type="monotone"
+                  dataKey="revenue"
+                  stroke="#2BB0E6"
+                  fill="#2BB0E6"
                   fillOpacity={0.1}
                 />
               </AreaChart>
@@ -300,8 +228,8 @@ export default function Dashboard() {
             <div className="grid grid-cols-2 gap-2 mt-4">
               {dealStatusData.map((item, index) => (
                 <div key={index} className="flex items-center space-x-2">
-                  <div 
-                    className="w-3 h-3 rounded-full" 
+                  <div
+                    className="w-3 h-3 rounded-full"
                     style={{ backgroundColor: item.color }}
                   />
                   <span className="text-xs text-crm-secondary-text">{item.name}</span>
@@ -322,7 +250,7 @@ export default function Dashboard() {
               <CardTitle>Top Deals</CardTitle>
               <CardDescription>Highest value deals in pipeline</CardDescription>
             </div>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" onClick={()=>navigate('/deals')}>
               <Eye className="h-4 w-4 mr-2" />
               View All
             </Button>
@@ -345,7 +273,7 @@ export default function Dashboard() {
                   </div>
                   <div className="text-right">
                     <p className="font-semibold text-crm-primary-text font-tabular">
-                      ${deal.value.toLocaleString()}
+                      {moneyLabel(deal.value,deal.currency)}
                     </p>
                     <p className="text-xs text-crm-secondary-text">{deal.close_date}</p>
                   </div>
@@ -362,7 +290,7 @@ export default function Dashboard() {
               <CardTitle>Upcoming Tasks</CardTitle>
               <CardDescription>Tasks due in the next few days</CardDescription>
             </div>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" onClick={()=>navigate('/tasks?create=1')}>
               <Plus className="h-4 w-4 mr-2" />
               Add Task
             </Button>

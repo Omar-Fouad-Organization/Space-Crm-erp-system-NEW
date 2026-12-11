@@ -1,3 +1,6 @@
+import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
+import {useAuth} from '@/contexts/AuthContext';
+import {authorizeExport} from '@/crm/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -94,6 +97,7 @@ interface Expo {
   status: string;
   priority: string;
   expected_visitors?: number;
+  visitor_metrics?: {registered: number; recorded_check_ins: number | null} | null;
   booth_count?: number;
   budget?: number;
   manager_name?: string;
@@ -121,6 +125,7 @@ interface ExpoStats {
 }
 
 const Expos = () => {
+  const {can} = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
@@ -178,7 +183,7 @@ const Expos = () => {
   const loadExpos = async () => {
     try {
       setLoading(true);
-      
+
       // Load exhibitions from database
       const { data: exhibitions, error } = await supabase
         .from('exhibitions_2026_01_11_15_00')
@@ -199,12 +204,12 @@ const Expos = () => {
               .from('booths_2026_01_10_12_00')
               .select('*', { count: 'exact', head: true })
               .eq('exhibition_id', exhibition.id);
-            
+
             if (boothError) {
               console.warn('Error counting booths for exhibition:', exhibition.id, boothError);
               return { ...exhibition, actual_booth_count: 0 };
             }
-            
+
             return { ...exhibition, actual_booth_count: boothCount || 0 };
           } catch (error) {
             console.warn('Error processing booth count for exhibition:', exhibition.id, error);
@@ -228,6 +233,7 @@ const Expos = () => {
         status: exhibition.status,
         priority: exhibition.priority,
         expected_visitors: exhibition.expected_visitors,
+        visitor_metrics: exhibition.visitor_metrics,
         booth_count: exhibition.actual_booth_count, // Use actual count from database
         budget: exhibition.budget,
         manager_name: exhibition.manager_name,
@@ -244,7 +250,7 @@ const Expos = () => {
       }));
 
       setExpos(transformedExpos);
-      
+
     } catch (error: any) {
       console.error("Error loading expos:", error);
       toast({
@@ -314,6 +320,7 @@ const Expos = () => {
         status: newExhibition.status,
         priority: newExhibition.priority,
         expected_visitors: newExhibition.expected_visitors,
+        visitor_metrics: newExhibition.visitor_metrics,
         booth_count: newExhibition.booth_count,
         budget: newExhibition.budget,
         manager_name: newExhibition.manager_name,
@@ -332,7 +339,7 @@ const Expos = () => {
       setExpos(prev => [newExpo, ...prev]);
       setShowCreateDialog(false);
       resetForm();
-      
+
       toast({
         title: "Exhibition Created",
         description: `Exhibition "${formData.name}" has been created successfully`,
@@ -399,6 +406,7 @@ const Expos = () => {
         status: updatedExhibition.status,
         priority: updatedExhibition.priority,
         expected_visitors: updatedExhibition.expected_visitors,
+        visitor_metrics: updatedExhibition.visitor_metrics,
         booth_count: updatedExhibition.booth_count,
         budget: updatedExhibition.budget,
         manager_name: updatedExhibition.manager_name,
@@ -414,14 +422,14 @@ const Expos = () => {
         updated_at: updatedExhibition.updated_at
       };
 
-      setExpos(prev => prev.map(expo => 
+      setExpos(prev => prev.map(expo =>
         expo.id === editingExpo.id ? updatedExpo : expo
       ));
-      
+
       setShowEditDialog(false);
       setEditingExpo(null);
       resetForm();
-      
+
       toast({
         title: "Exhibition Updated",
         description: `Exhibition "${formData.name}" has been updated successfully`,
@@ -442,7 +450,7 @@ const Expos = () => {
 
   const confirmDeleteExpo = async () => {
     if (!expoToDelete) return;
-    
+
     try {
       // Delete from database
       const { error } = await supabase
@@ -457,7 +465,7 @@ const Expos = () => {
 
       // Update local state
       setExpos(prev => prev.filter(expo => expo.id !== expoToDelete.id));
-      
+
       toast({
         title: "Exhibition Deleted",
         description: `Exhibition "${expoToDelete.name}" has been deleted successfully`,
@@ -488,12 +496,12 @@ const Expos = () => {
       }
 
       // Update local state
-      setExpos(prevExpos => 
-        prevExpos.map(expo => 
+      setExpos(prevExpos =>
+        prevExpos.map(expo =>
           expo.id === expoId ? { ...expo, status: newStatus, updated_at: new Date().toISOString() } : expo
         )
       );
-      
+
       toast({
         title: "Status Updated",
         description: `Exhibition status changed to ${newStatus}`,
@@ -553,8 +561,9 @@ const Expos = () => {
     });
   };
 
-  const exportExpos = () => {
+  const exportExpos = async () => {
     try {
+      await authorizeExport('exhibitions',filteredExpos.map(row=>row.id));
       const csvContent = [
         ['Expo Number', 'Name', 'Status', 'Start Date', 'End Date', 'City', 'Country', 'Expected Visitors', 'Budget', 'Priority', 'Manager'].join(','),
         ...filteredExpos.map(expo => [
@@ -597,7 +606,7 @@ const Expos = () => {
 
   // Filter expos based on search and filters
   const filteredExpos = expos.filter(expo => {
-    const matchesSearch = !searchTerm || 
+    const matchesSearch = !searchTerm ||
       expo.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       expo.expo_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       expo.city?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -606,11 +615,11 @@ const Expos = () => {
 
     const matchesStatus = statusFilter === "all-status" || expo.status === statusFilter;
     const matchesPriority = priorityFilter === "all-priority" || expo.priority === priorityFilter;
-    
-    const matchesYear = yearFilter === "all-years" || 
+
+    const matchesYear = yearFilter === "all-years" ||
       (expo.start_date && new Date(expo.start_date).getFullYear().toString() === yearFilter);
 
-    const matchesTab = activeTab === 'all' || 
+    const matchesTab = activeTab === 'all' ||
                       (activeTab === 'active' && expo.status === 'Active') ||
                       (activeTab === 'planning' && expo.status === 'Planning') ||
                       (activeTab === 'completed' && expo.status === 'Completed') ||
@@ -703,7 +712,7 @@ const Expos = () => {
           <h1 className="text-3xl font-bold tracking-tight">
             <Building2 className="inline-block h-8 w-8 mr-3 text-blue-600" />
             Exhibitions Management
-          </h1>
+          </h1><WorkflowLinks sections={["profitability"]}/>
 
           <p className="text-muted-foreground mt-2">
             Manage exhibitions, exhibitors, and event logistics
@@ -878,10 +887,10 @@ const Expos = () => {
               <Users className="h-4 w-4 text-blue-600" />
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Expected Visitors
+                  Registered Visitors (Expected: {stats.totalVisitors.toLocaleString()})
                 </p>
                 <p className="text-2xl font-bold">
-                  {stats.totalVisitors.toLocaleString()}
+                  {expos.every(expo => expo.visitor_metrics != null) ? expos.reduce((sum, expo) => sum + (expo.visitor_metrics?.registered ?? 0), 0).toLocaleString() : 'Unavailable'}
                 </p>
               </div>
 
@@ -992,7 +1001,7 @@ const Expos = () => {
                 </h3>
 
                 <p className="text-muted-foreground mb-4">
-                  {expos.length === 0 
+                  {expos.length === 0
                     ? "Get started by creating your first exhibition"
                     : "Try adjusting your search criteria or filters"
                   }
@@ -1070,7 +1079,7 @@ const Expos = () => {
                                 </DropdownMenuItem>
                               )}
                               <DropdownMenuSeparator />
-                              
+
                               {/* Standard Actions */}
                               {expo.website_url && (
                                 <DropdownMenuItem onClick={() => window.open(expo.website_url, '_blank')}>
@@ -1083,7 +1092,7 @@ const Expos = () => {
                                 Edit Exhibition
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
-                              
+
                               {/* Status Menu */}
                               <DropdownMenuLabel>Change Status</DropdownMenuLabel>
                               <DropdownMenuItem onClick={() => handleStatusChange(expo.id, 'Planning')}>
@@ -1115,7 +1124,7 @@ const Expos = () => {
                                 Postponed
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
-                              <DropdownMenuItem 
+                              <DropdownMenuItem
                                 onClick={() => handleDeleteExpo(expo)}
                                 className="text-red-600"
                               >
@@ -1133,6 +1142,7 @@ const Expos = () => {
                         <h3 className="text-xl font-semibold mb-2">
                           {expo.name}
                         </h3>
+                        {can('b2b.readiness.view') && <Button variant="link" className="p-0 h-auto" onClick={() => navigate(`/expos/${expo.id}?tab=readiness`)}>Operational readiness</Button>}
 
                         {expo.theme && (
                           <p className="text-sm text-muted-foreground">
@@ -1218,7 +1228,7 @@ const Expos = () => {
                           <Eye className="h-4 w-4 text-muted-foreground" />
                           <div>
                             <div className="font-medium">Expected</div>
-                            <div className="text-muted-foreground">{expo.expected_visitors?.toLocaleString() || 'TBD'}</div>
+                            <div className="text-muted-foreground">Expected: {expo.expected_visitors?.toLocaleString() || 'TBD'} · Registered: {expo.visitor_metrics?.registered?.toLocaleString() ?? 'Unavailable'}</div>
                           </div>
                         </div>
 
@@ -1331,7 +1341,7 @@ const Expos = () => {
                 />
               </div>
             </div>
-            
+
             {/* Date & Location Section */}
             <div className="space-y-4">
 
@@ -1398,7 +1408,7 @@ const Expos = () => {
 
             </div>
 
-            
+
             {/* Management & Settings Section */}
             <div className="space-y-4">
 
@@ -1465,7 +1475,7 @@ const Expos = () => {
 
             </div>
 
-            
+
             {/* Capacity & Budget Section */}
             <div className="space-y-4">
 
@@ -1514,7 +1524,7 @@ const Expos = () => {
 
             </div>
 
-            
+
             {/* Additional Information Section */}
             <div className="space-y-4">
 
@@ -1621,7 +1631,7 @@ const Expos = () => {
                 />
               </div>
             </div>
-            
+
             {/* Simplified Edit Form - Key Fields Only */}
             <div className="space-y-4">
 

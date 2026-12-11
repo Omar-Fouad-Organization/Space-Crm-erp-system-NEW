@@ -1,8 +1,13 @@
-import React, { useState } from 'react';
-import { 
-  FileText, 
-  Plus, 
-  Search, 
+import {all as apiAll,remove as apiRemove} from '@/services/laravelClient';
+import {toast} from '@/hooks/use-toast';
+import React, { useState, useEffect } from 'react';
+import {ProposalEditor,ProposalFilters,downloadProposal} from '@/components/forms/ProposalEditor';
+import ModernDeleteButton from '@/components/ui/ModernDeleteButton';
+import {exportCsv} from '@/crm/api';
+import {
+  FileText,
+  Plus,
+  Search,
   Filter,
   Download,
   Eye,
@@ -34,37 +39,11 @@ const ProposalSystem = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  // Mock data for proposals
-  const proposals = [
-    {
-      id: 'PROP-001',
-      title: 'Space Tech Expo 2024 - Premium Package',
-      client: 'AeroSpace Corp',
-      status: 'pending',
-      value: 125000,
-      createdDate: '2024-01-15',
-      expiryDate: '2024-02-15'
-    },
-    {
-      id: 'PROP-002',
-      title: 'Satellite Conference Sponsorship',
-      client: 'Orbital Systems Ltd',
-      status: 'approved',
-      value: 75000,
-      createdDate: '2024-01-10',
-      expiryDate: '2024-02-10'
-    },
-    {
-      id: 'PROP-003',
-      title: 'Mars Mission Summit - Booth Package',
-      client: 'Red Planet Industries',
-      status: 'draft',
-      value: 95000,
-      createdDate: '2024-01-20',
-      expiryDate: '2024-02-20'
-    }
-  ];
-
+  const [proposals,setProposals]=useState<any[]>([]);
+  const [editor,setEditor]=useState(false),[selected,setSelected]=useState<any>(null),[view,setView]=useState(false);
+  const [filtersOpen,setFiltersOpen]=useState(false),[expiryBefore,setExpiryBefore]=useState('');
+  const load=()=>{Promise.all([apiAll('proposals'),apiAll('deals')]).then(([proposals,deals])=>setProposals(proposals.map(p=>{const d=deals.find(d=>d.id===p.deal_id);return {...p,client:d?.client_name||'',value:d?.deal_value||0,currency:d?.currency||'EGP'};}))).catch(error=>toast({title:'Proposals unavailable',description:error.message,variant:'destructive'}));};
+  useEffect(load,[]);
   const getStatusBadge = (status: string) => {
     const statusConfig = {
       draft: { variant: 'secondary' as const, label: 'Draft' },
@@ -72,7 +51,7 @@ const ProposalSystem = () => {
       approved: { variant: 'default' as const, label: 'Approved' },
       rejected: { variant: 'destructive' as const, label: 'Rejected' }
     };
-    
+
     const config = statusConfig[status as keyof typeof statusConfig] || statusConfig.draft;
     return <Badge variant={config.variant}>{config.label}</Badge>;
   };
@@ -81,7 +60,7 @@ const ProposalSystem = () => {
     const matchesSearch = proposal.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          proposal.client.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || proposal.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return matchesSearch && matchesStatus && (!expiryBefore||(proposal.expiryDate&&proposal.expiryDate<=expiryBefore));
   });
 
   return (
@@ -93,7 +72,7 @@ const ProposalSystem = () => {
             Create, manage, and track your business proposals
           </p>
         </div>
-        <Button>
+        <Button onClick={()=>{setSelected(null);setView(false);setEditor(true);}}>
           <Plus className="mr-2 h-4 w-4" />
           New Proposal
         </Button>
@@ -130,7 +109,7 @@ const ProposalSystem = () => {
                 <SelectItem value="rejected">Rejected</SelectItem>
               </SelectContent>
             </Select>
-            <Button variant="outline">
+            <Button variant="outline" onClick={()=>setFiltersOpen(true)}>
               <Filter className="mr-2 h-4 w-4" />
               More Filters
             </Button>
@@ -164,23 +143,23 @@ const ProposalSystem = () => {
                       <TableCell>{proposal.title}</TableCell>
                       <TableCell>{proposal.client}</TableCell>
                       <TableCell>{getStatusBadge(proposal.status)}</TableCell>
-                      <TableCell>${proposal.value.toLocaleString()}</TableCell>
+                      <TableCell>{new Intl.NumberFormat('en-US',{style:'currency',currency:proposal.currency||'EGP'}).format(proposal.value)}</TableCell>
                       <TableCell>{proposal.createdDate}</TableCell>
                       <TableCell>{proposal.expiryDate}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
-                          <Button variant="ghost" size="sm">
+                          <Button variant="ghost" size="sm" aria-label={`View ${proposal.title}`} onClick={()=>{setSelected(proposal);setView(true);setEditor(true);}}>
                             <Eye className="h-4 w-4" />
                           </Button>
-                          <Button variant="ghost" size="sm">
+                          <Button variant="ghost" size="sm" aria-label={`Edit ${proposal.title}`} onClick={()=>{setSelected(proposal);setView(false);setEditor(true);}}>
                             <Edit className="h-4 w-4" />
                           </Button>
-                          <Button variant="ghost" size="sm">
+                          <Button variant="ghost" size="sm" aria-label={`Download ${proposal.title}`} onClick={()=>downloadProposal(proposal)}>
                             <Download className="h-4 w-4" />
                           </Button>
-                          <Button variant="ghost" size="sm">
+                          <ModernDeleteButton variant="ghost" size="sm" title="Delete Proposal" itemName={proposal.title} onDelete={async()=>{try{await apiRemove('proposals',proposal.id);load();}catch(error){toast({title:'Delete failed',description:(error as Error).message,variant:'destructive'});throw error;}}}>
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </ModernDeleteButton>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -200,7 +179,7 @@ const ProposalSystem = () => {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground">No draft proposals found.</p>
+              <p className="text-muted-foreground">{proposals.filter(p=>p.status==='draft').map(p=>p.title).join(' • ') || 'No draft proposals found.'}</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -214,7 +193,7 @@ const ProposalSystem = () => {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground">No pending proposals found.</p>
+              <p className="text-muted-foreground">{proposals.filter(p=>p.status==='pending').map(p=>p.title).join(' • ') || 'No pending proposals found.'}</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -228,11 +207,13 @@ const ProposalSystem = () => {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground">No approved proposals found.</p>
+              <p className="text-muted-foreground">{proposals.filter(p=>p.status==='approved').map(p=>p.title).join(' • ') || 'No approved proposals found.'}</p>
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
+      <ProposalEditor open={editor} onClose={()=>setEditor(false)} record={selected} view={view} onSaved={load}/>
+      <ProposalFilters open={filtersOpen} onClose={()=>setFiltersOpen(false)} value={expiryBefore} onChange={setExpiryBefore}/>
     </div>
   );
 };

@@ -1,0 +1,77 @@
+<?php
+namespace Tests\Feature;
+use App\Services\{AccountingLedger,AccountingSalesPosting,AccountingCutoverReview,AccountingOpeningPosting,WorkflowService,FinancialSnapshot};
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\Support\AdjustedCustomerOpeningFixture;
+use Tests\TestCase;
+
+class AccountingOpeningAdjustmentsTest extends TestCase
+{
+ use RefreshDatabase;
+ private function source($f,int $en,string $kind,array $input):int{$s=app(AccountingSalesPosting::class);$id=$s->prepare($f->entity,$kind,[...$f->common($en),...$input],$f->maker);$j=$s->approve($f->entity,$kind,$id,$f->reviewer);$f->post($j);return $id;}
+ private function balances($f):array{return collect(app(AccountingLedger::class)->trialBalance($f->entity,$f->maker)['data'])->pluck('balance','code')->all();}
+ public function test_prior_corrections_preserve_original_records_and_open_only_the_closing_balances_then_continue_sales():void{
+    $f=new AdjustedCustomerOpeningFixture;$before=[];foreach(['deals','clients','invoices','payments','payment_schedules','workflow_requests','commission_ledger_entries']as$t)$before[$t]=DB::table($t)->orderBy('id')->get()->toJson();$a=$f->adopt();
+    foreach($before as$t=>$hash)$this->assertSame($hash,DB::table($t)->orderBy('id')->get()->toJson(),$t);
+    $this->assertSame(3,DB::table('accounting_customer_opening_adjustments')->count());$this->assertSame(5,DB::table('accounting_customer_opening_sources')->count());$this->assertSame(0,DB::table('accounting_sales_events')->count());$this->assertSame(1,DB::table('accounting_outbox')->count());
+    $b=$this->balances($f);foreach(['1100'=>'5700.00','1010'=>'2280.00','2300'=>'-7000.00','2500'=>'-980.00']as$code=>$expected)$this->assertSame($expected,$b[$code],$code);
+    $s=app(AccountingSalesPosting::class);$r=$s->overview($f->entity,$f->deal,$f->maker);$this->assertSame(570000,$r['invoices'][0]->remaining_minor);$this->assertTrue($r['chargebacks'][0]->historical_opening);$this->assertSame('refund',$r['chargebacks'][0]->original_kind);
+    $this->assertSame(228000,app(WorkflowService::class)->received($f->deal));$this->assertSame(228000,app(WorkflowService::class)->credit($f->deal));
+    $p=$f->payment('5700');$c=$this->source($f,$a['enrollment'],'clearings',['payment_id'=>$p,'cleared_on'=>'2026-12-08','clearing_reference'=>'SYNTH-ADJUSTED-NEW-CLEAR','evidence_reference'=>'Synthetic new actual bank settlement after historical corrections']);$this->source($f,$a['enrollment'],'allocations',['invoice_id'=>$a['invoice'],'clearing_id'=>$c,'amount'=>'5700']);
+    $this->source($f,$a['enrollment'],'credit_notes',['invoice_id'=>$a['invoice'],'amount'=>'1140']);$auth=$this->source($f,$a['enrollment'],'refund_authorizations',['clearing_id'=>$c,'amount'=>'1140','refund_account_id'=>$f->accounts['2310']]);$this->source($f,$a['enrollment'],'refunds',['authorization_id'=>$auth,'amount'=>'1140','executed_on'=>'2026-12-08','execution_reference'=>'SYNTH-ADJUSTED-NEW-REFUND','evidence_reference'=>'Synthetic actual post-cutover refund execution evidence']);
+    $this->source($f,$a['enrollment'],'chargebacks',['clearing_id'=>$a['clearing'],'amount'=>'342','fee_amount'=>'0','reversed_on'=>'2026-12-08','reversal_reference'=>'SYNTH-ADJUSTED-NEW-RETURN','evidence_reference'=>'Synthetic verified post-cutover cash return evidence']);
+    $b=$this->balances($f);foreach(['1100'=>'342.00','1010'=>'6498.00','2300'=>'-6000.00','2500'=>'-840.00','2310'=>'0.00']as$code=>$expected)$this->assertSame($expected,$b[$code],$code);
+    FinancialSnapshot::prime([$f->deal]);DB::enableQueryLog();DB::flushQueryLog();FinancialSnapshot::readProjection(function()use($f){$this->assertSame(649800,app(WorkflowService::class)->received($f->deal));$this->assertSame(342000,app(WorkflowService::class)->credit($f->deal));});$this->assertCount(0,DB::getQueryLog());DB::disableQueryLog();
+ }
+ public function test_cash_only_return_first_consumes_original_unallocated_cash_without_cancelling_sale_or_vat():void{
+    $f=new AdjustedCustomerOpeningFixture('2280');$a=$f->adopt();$b=$this->balances($f);$this->assertSame('5700.00',$b['1100']);$this->assertSame('-7000.00',$b['2300']);$this->assertSame('-980.00',$b['2500']);$this->assertSame(114000,DB::table('accounting_sales_chargebacks')->first()->to_advance_minor);$this->assertSame(0,DB::table('accounting_chargeback_releases')->count());
+    $this->assertSame(0,app(AccountingSalesPosting::class)->overview($f->entity,$f->deal,$f->maker)['clearings'][0]->remaining_minor);
+ }
+ public function test_complete_independent_history_dates_and_references_are_required_before_any_opening():void{
+    $f=new AdjustedCustomerOpeningFixture;$this->actingAs($f->maker);$base=$f->reviewInput;
+    foreach(['omitted','duplicate','future','before_cash','wrong_deal','unsupported','not_independent']as$case){$v=$base;$items=&$v['lines'][0]['customer_opening']['prior_adjustments'];
+        if($case==='omitted')array_pop($items);if($case==='duplicate')$items[1]['reference']=$items[0]['reference'];if($case==='future')$items[0]['occurred_on']='2026-12-08';if($case==='before_cash')$items[1]['occurred_on']='2026-12-01';if($case==='wrong_deal')$items[0]['workflow_id']=999999;
+        $id=$f->originalAdjustments[0]['workflow_id'];if($case==='unsupported')DB::table('workflow_requests')->where('id',$id)->update(['kind'=>'discount']);if($case==='not_independent')DB::table('workflow_requests')->where('id',$id)->update(['reviewed_by'=>$f->maker->id]);
+        $this->postJson('/api/accounting/'.$f->entity.'/cutover-reviews',$v)->assertUnprocessable();DB::table('workflow_requests')->where('id',$id)->update(['kind'=>'credit_note','reviewed_by'=>$f->reviewer->id]);
+    }$this->assertSame(0,DB::table('accounting_sales_enrollments')->count());$this->assertSame(0,DB::table('accounting_journals')->count());
+ }
+ public function test_source_flags_permissions_and_immutable_native_approval_and_corrections():void{
+    $f=new AdjustedCustomerOpeningFixture;$this->actingAs($f->maker)->getJson('/api/accounting/'.$f->entity.'/opening-adjustments/'.$f->deal)->assertOk()->assertJsonCount(3,'data');$a=$f->adopt();
+    config(['accounting.historical_adjustments_enabled'=>false]);$this->getJson('/api/accounting/'.$f->entity.'/sales-ledger/'.$f->deal)->assertOk()->assertJsonPath('write_enabled',false);$this->postJson('/api/accounting/'.$f->entity.'/sales-sources/allocations',[...$f->common($a['enrollment']),'invoice_id'=>$a['invoice'],'clearing_id'=>$a['clearing'],'amount'=>'1'])->assertStatus(503);config(['accounting.historical_adjustments_enabled'=>true]);
+    foreach(['workflow_requests','accounting_customer_opening_adjustments','accounting_sales_credit_notes','accounting_sales_chargebacks']as$t){$row=DB::table($t)->first();try{DB::table($t)->where('id',$row->id)->update($t==='workflow_requests'?['review_note'=>'Synthetic forbidden original approval rewrite']:($t==='accounting_customer_opening_adjustments'?['reference'=>'SYNTH-REWRITE']:['status'=>'voided']));$this->fail('Original correction rewritten: '.$t);}catch(\Illuminate\Database\QueryException $e){$this->assertStringContainsString('45000',$e->getMessage());}}
+    $migration=require database_path('migrations/2026_12_08_000011_accounting_opening_adjustments.php');try{$migration->down();$this->fail('Populated down allowed');}catch(\RuntimeException $e){$this->assertStringContainsString('forward fix',$e->getMessage());}
+ }
+ public function test_changed_history_and_final_failure_roll_back_all_adoption_then_retry_once():void{
+    $f=new AdjustedCustomerOpeningFixture;$root=$f->prepareOpening();$j=DB::table('accounting_opening_postings')->find($root)->journal_id;$l=app(AccountingLedger::class);$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);
+    $armed=true;DB::listen(function($q)use(&$armed){if($armed&&str_starts_with($q->sql,'insert into `accounting_customer_opening_adjustments`')){$armed=false;throw new \RuntimeException('Synthetic original adjustment atomic failure');}});try{$l->transition($f->entity,$j,'post',$f->maker);$this->fail('Failure not injected');}catch(\RuntimeException $e){$this->assertStringContainsString('atomic failure',$e->getMessage());}finally{$armed=false;}
+    foreach(['accounting_sales_enrollments','accounting_customer_opening_adoptions','accounting_customer_opening_adjustments','accounting_sales_credit_notes','accounting_sales_chargebacks','accounting_outbox']as$t)$this->assertSame(0,DB::table($t)->count(),$t);$this->assertNull(DB::table('accounting_entities')->find($f->entity)->cutover_date);
+    $l->transition($f->entity,$j,'post',$f->maker);$l->transition($f->entity,$j,'post',$f->maker);$this->assertSame(3,DB::table('accounting_customer_opening_adjustments')->count());$this->assertSame(1,DB::table('accounting_outbox')->count());
+ }
+ public function test_original_rebased_commission_returns_are_not_reversed_twice_and_future_returns_keep_the_original_lot():void{
+    $f=new \Tests\Support\AdjustedJointOpeningFixture;$before=[];foreach(['commission_accounts','commission_policy_versions','commission_ledger_entries','commission_actions','workflow_requests']as$t)$before[$t]=DB::table($t)->orderBy('id')->get()->toJson();$a=$f->jointAdopt();foreach($before as$t=>$hash)$this->assertSame($hash,DB::table($t)->orderBy('id')->get()->toJson(),$t);
+    $l=app(\App\Services\CommissionLedger::class);$this->assertSame(15000,$l->balances($f->commissionAccount)['earned_delta']);$this->assertSame(684000,$l->cash($f->deal)['refunds']);$this->assertSame(342000,$l->cash($f->deal)['net']);$this->assertSame(0,DB::table('accounting_historical_commission_effects')->count());
+    $this->source($f,$a['enrollment'],'chargebacks',['clearing_id'=>$a['clearing'],'amount'=>'1140','fee_amount'=>'0','reversed_on'=>'2026-12-08','reversal_reference'=>'SYNTH-JOINT-AFTER-OLD-RETURN','evidence_reference'=>'Synthetic new verified return against original rebased commission lot']);
+    $this->assertSame(10000,$l->balances($f->commissionAccount)['earned_delta']);$this->assertSame(40000,collect($l->lots($f->commissionAccount))->sum('clawback'));$this->assertSame(798000,$l->cash($f->deal)['refunds']);$this->assertSame(1,DB::table('accounting_historical_commission_effects')->count());
+    config(['accounting.historical_adjustments_enabled'=>false]);$this->actingAs($f->maker)->getJson('/api/accounting/'.$f->entity.'/historical-commissions')->assertOk()->assertJsonPath('effects.0.write_enabled',false);$this->postJson('/api/accounting/'.$f->entity.'/sales-sources/chargebacks',[...$f->common($a['enrollment']),'clearing_id'=>$a['clearing'],'amount'=>'1','fee_amount'=>'0','reversed_on'=>'2026-12-08','reversal_reference'=>'SYNTH-DISABLED-RETURN','evidence_reference'=>'Synthetic disabled original return command'])->assertStatus(503);
+ }
+ public function test_restatement_after_review_cannot_be_posted_and_pending_requests_do_not_become_opening_history():void{
+    $f=new AdjustedCustomerOpeningFixture;$root=$f->prepareOpening();$j=DB::table('accounting_opening_postings')->find($root)->journal_id;$l=app(AccountingLedger::class);$l->transition($f->entity,$j,'submit',$f->maker);$l->transition($f->entity,$j,'approve',$f->reviewer);
+    DB::table('workflow_requests')->where('id',$f->originalAdjustments[0]['workflow_id'])->update(['review_note'=>'Synthetic changed historical approval evidence']);$this->actingAs($f->maker)->postJson('/api/accounting/'.$f->entity.'/journals/'.$j.'/post')->assertConflict();$this->assertSame(0,DB::table('accounting_customer_opening_adjustments')->count());$this->assertNull(DB::table('accounting_entities')->find($f->entity)->cutover_date);
+ }
+ public function test_original_schedule_credit_attribution_and_batch_projection_remain_exact():void{
+    $f=new AdjustedCustomerOpeningFixture;DB::table('payment_schedules')->where('id',$f->schedule)->update(['amount'=>'7260']);$second=app(\App\Services\CrmService::class)->save('payment_schedules',['name'=>'Synthetic second original installment','deal_id'=>$f->deal,'amount'=>'3000','due_date'=>'2026-12-25'],$f->maker)['id'];
+    DB::table('workflow_requests')->where('id',$f->originalAdjustments[0]['workflow_id'])->update(['payment_schedule_id'=>$second]);$a=$f->adopt();$w=app(WorkflowService::class);$this->assertSame(228000,$w->scheduleCredit($second));$this->assertSame(0,$w->scheduleCredit($f->schedule));
+    $this->source($f,$a['enrollment'],'credit_notes',['invoice_id'=>$a['invoice'],'amount'=>'1140']);$this->assertSame(228000,$w->scheduleCredit($second));$this->assertSame(114000,$w->scheduleCredit($f->schedule));
+    FinancialSnapshot::prime([$f->deal]);DB::enableQueryLog();DB::flushQueryLog();FinancialSnapshot::readProjection(function()use($w,$f,$second){$this->assertSame(228000,$w->scheduleCredit($second));$this->assertSame(114000,$w->scheduleCredit($f->schedule));});$this->assertCount(0,DB::getQueryLog());DB::disableQueryLog();
+ }
+ public function test_original_full_receipt_reversal_retains_no_cash_and_does_not_cancel_sale():void{
+    $f=new AdjustedCustomerOpeningFixture;\Illuminate\Support\Carbon::setTestNow('2026-12-05 12:00:00');try{$s=app(WorkflowService::class);$w=$s->request(['kind'=>'receipt_reversal','amount'=>'2280','deal_id'=>$f->deal,'payment_id'=>$f->historicalPayment,'reason'=>'Synthetic remaining receipt fully reversed after prior refund'],$f->maker);$s->review($w['id'],['decision'=>'approved','review_note'=>'Synthetic independently verified remaining original receipt return'],$f->reviewer);}finally{\Illuminate\Support\Carbon::setTestNow();}
+    $f->reviewInput['lines'][0]['customer_opening']['prior_adjustments'][]=['workflow_id'=>$w['id'],'occurred_on'=>'2026-12-05','reference'=>'SYNTH-ORIGINAL-FULL-REVERSAL','evidence_reference'=>'Synthetic actual original remaining bank receipt reversal'];$f->reviewInput['lines'][0]['debit']='7980';$f->reviewInput['lines'][3]['debit']='0';unset($f->reviewInput['lines'][3]);$f->reviewInput['lines']=array_values($f->reviewInput['lines']);$a=$f->adopt();$b=$this->balances($f);$this->assertSame('7980.00',$b['1100']);$this->assertSame('-7000.00',$b['2300']);$this->assertSame('-980.00',$b['2500']);$this->assertSame(0,app(WorkflowService::class)->received($f->deal));$this->assertSame(2,DB::table('accounting_sales_chargebacks')->count());
+ }
+ public function test_original_approval_lookup_respects_customer_permission_record_and_entity_scope():void{
+    $f=new AdjustedCustomerOpeningFixture;$u=\App\Models\User::factory()->create(['role'=>'finance','status'=>'active','record_scope'=>'all','all_exhibitions'=>true,'authorization_scoped'=>true]);app(AccountingLedger::class)->membership($f->entity,['user_id'=>$u->id,'access'=>true,'reason'=>'Synthetic scoped original approval lookup verification'],$f->maker);
+    DB::table('user_permission_overrides')->insert(['user_id'=>$u->id,'permission'=>'accounting.customer_cutover_view','allowed'=>false,'granted_by'=>$f->maker->id,'created_at'=>now(),'updated_at'=>now()]);$u->forceFill(['auth_version'=>$u->auth_version+1])->save();$this->actingAs($u->fresh())->getJson('/api/accounting/'.$f->entity.'/opening-adjustments/'.$f->deal)->assertForbidden();$this->getJson('/api/accounting/999999/opening-adjustments/'.$f->deal)->assertNotFound();
+    $this->actingAs($f->maker)->getJson('/api/accounting/'.$f->entity.'/opening-adjustments/999999')->assertNotFound();$this->assertSame(0,DB::table('accounting_customer_opening_adjustments')->count());
+ }
+}

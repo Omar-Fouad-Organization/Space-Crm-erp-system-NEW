@@ -1,0 +1,10 @@
+<?php
+require __DIR__.'/../../vendor/autoload.php';$app=require __DIR__.'/../../bootstrap/app.php';$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+use Illuminate\Support\Facades\DB;
+if(!app()->environment('testing')||config('database.connections.mysql.host')!=='127.0.0.1'||config('database.connections.mysql.database')!=='space_crm_test'||!empty(config('database.connections.mysql.url'))||DB::selectOne('SELECT DATABASE() n')->n!=='space_crm_test')throw new RuntimeException('Dedicated synthetic database required');
+config(['authorization.enabled'=>true,'accounting.enabled'=>true,'accounting.posting_enabled'=>true,'accounting.operations_enabled'=>true,'accounting.lifecycle_enabled'=>true,'accounting.historical_operating_enabled'=>true,'accounting.historical_opening_enabled'=>true,'accounting.cutover_review_enabled'=>true]);
+$m=json_decode(stream_get_contents(STDIN),true,flags:JSON_THROW_ON_ERROR);$actor=\App\Models\User::findOrFail($m['actor']);DB::beginTransaction();foreach(['accounting_journals','accounting_historical_operating_adoptions','accounting_operations']as$t)DB::table($t)->get();
+$socket=stream_socket_client($m['barrier'],$errno,$error,15);if(!$socket)throw new RuntimeException('Synthetic barrier unavailable');stream_set_timeout($socket,20);fwrite($socket,'ready:'.$m['index']."\n");if(fgets($socket)!=="go\n")throw new RuntimeException('Synthetic barrier not released');
+try{if($m['action']==='post'){app(\App\Services\AccountingLedger::class)->transition($m['entity'],$m['source'],'post',$actor);$result='posted';}elseif($m['action']==='review'){app(\App\Services\AccountingOperations::class)->review($m['entity'],$m['source'],['decision'=>'approved','review_note'=>'Synthetic concurrent original supplier settlement capacity review'],$actor);$result='approved';}else throw new RuntimeException('Unsupported synthetic action');DB::commit();echo $result;}
+catch(\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e){if(DB::transactionLevel())DB::rollBack();if(!in_array($e->getStatusCode(),[409,422],true))throw $e;echo 'blocked';}
+finally{fclose($socket);}

@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import {linkedBoothDeal,exhibitionProjection,moneyLabel,totalsLabel,metricLabel,recordedMetric,type MoneyGroups} from '@/lib/commercialViews';
+import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {api} from '@/crm/api';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -53,6 +56,7 @@ import {
 
 // Booth data interface
 interface BoothData {
+  currency?:string;
   id: string;
   code: string;
   size_sqm: number;
@@ -77,6 +81,7 @@ interface BoothData {
     end_date: string;
   };
   deal?: {
+    currency?:string;
     id: string;
     title: string;
     value: number;
@@ -115,113 +120,19 @@ const BoothDetail = () => {
   const { boothId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const loadVersion=useRef(0);
   const [loading, setLoading] = useState(true);
   const [boothData, setBoothData] = useState<BoothData | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
 
   useEffect(() => {
     loadBoothData();
+    return ()=>{loadVersion.current++;};
   }, [boothId]);
 
-  const loadBoothData = async () => {
-    setLoading(true);
-    try {
-      // Mock booth data - replace with actual API call
-      const mockBoothData: BoothData = {
-        id: boothId || '1',
-        code: 'A-101',
-        size_sqm: 48,
-        price_per_meter: 1200,
-        total_price: 57600,
-        zone: 'Zone A',
-        aisle: 'Main Aisle',
-        hall: 'Hall 1',
-        is_corner: true,
-        status: 'Confirmed',
-        client: {
-          id: 'client-1',
-          name: 'EcoTech Solutions',
-          contact_person: 'John Smith',
-          email: 'john.smith@ecotech.com',
-          phone: '+1 (555) 123-4567'
-        },
-        expo: {
-          id: 'expo-1',
-          name: 'Green Life Expo 2024',
-          start_date: '2024-03-15',
-          end_date: '2024-03-18'
-        },
-        deal: {
-          id: 'deal-1',
-          title: 'Main Sponsor Package',
-          value: 57600,
-          status: 'Closed Won'
-        },
-        features: ['Power', 'WiFi', 'Corner Location', 'Premium Parking', 'Storage Area', 'Meeting Room Access'],
-        reserved_date: '2023-12-15',
-        confirmed_date: '2023-12-20',
-        setup_date: '2024-03-14',
-        breakdown_date: '2024-03-19',
-        notes: 'Premium corner booth with excellent visibility. Client requested additional power outlets and WiFi access points.',
-        analytics: {
-          revenue_generated: 57600,
-          visitor_count: 1250,
-          lead_conversions: 45,
-          satisfaction_score: 4.8,
-          utilization_rate: 95,
-          setup_efficiency: 92
-        },
-        timeline: [
-          {
-            id: '1',
-            type: 'confirmation',
-            title: 'Booth Confirmed',
-            description: 'EcoTech Solutions confirmed booth reservation with full payment',
-            date: '2023-12-20T14:30:00Z',
-            user: 'Sarah Johnson',
-            status: 'completed'
-          },
-          {
-            id: '2',
-            type: 'reservation',
-            title: 'Booth Reserved',
-            description: 'Initial booth reservation with 30% deposit',
-            date: '2023-12-15T09:15:00Z',
-            user: 'Mike Chen',
-            status: 'completed'
-          },
-          {
-            id: '3',
-            type: 'setup',
-            title: 'Setup Scheduled',
-            description: 'Booth setup scheduled for March 14th, 8:00 AM',
-            date: '2024-01-10T16:00:00Z',
-            user: 'Operations Team',
-            status: 'pending'
-          }
-        ]
-      };
+  const loadBoothData = async()=>{const version=++loadVersion.current;setLoading(true);setBoothData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [booths,deals,expos,clients]=await Promise.all(['booths','deals','exhibitions','clients'].map(read));if(version!==loadVersion.current)return;const b=booths.find(b=>b.id===boothId);if(!b)throw new Error('Booth not found');const deal=linkedBoothDeal(b,deals),client=clients.find(c=>c.id===deal?.client_id),expo=expos.find(e=>e.id===b.exhibition_id);setBoothData({...b,code:b.booth_code,price_per_meter:b.size_sqm&&b.total_price!=null?b.total_price/b.size_sqm:null,is_corner:!!b.is_corner,status:b.status==='Sold'?'Confirmed':b.status,client:client?{...client,name:client.name}:undefined,expo,deal:deal?{...deal,value:deal.deal_value}:undefined,features:b.features||[],analytics:{revenue_generated:deal?.stage==='closed_won'?deal.deal_value:null,visitor_count:recordedMetric(b.visitor_count),lead_conversions:recordedMetric(b.lead_conversions),satisfaction_score:recordedMetric(b.satisfaction_score),utilization_rate:recordedMetric(b.utilization_rate),setup_efficiency:recordedMetric(b.setup_efficiency)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Booth unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
 
-      setBoothData(mockBoothData);
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: "Failed to load booth data",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount || 0);
-  };
+  const formatCurrency = (amount:unknown) => moneyLabel(amount,boothData?.currency);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -296,12 +207,12 @@ const BoothDetail = () => {
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back
               </Button>
-              
+
               <div className="flex items-center space-x-4">
                 <div className="p-2 bg-blue-100 rounded-lg">
                   <Building2 className="h-6 w-6 text-blue-600" />
                 </div>
-                
+
                 <div className="text-left">
                   <div className="flex items-center space-x-3">
                     <h1 className="text-2xl font-bold text-gray-900">
@@ -407,7 +318,7 @@ const BoothDetail = () => {
                     )}
                   </CardContent>
                 </Card>
-                
+
                 {/* Client Information */}
                 {boothData.client && (
                   <Card>
@@ -487,7 +398,7 @@ const BoothDetail = () => {
                     </div>
                   </CardContent>
                 </Card>
-                
+
                 {/* Analytics */}
                 <Card>
                   <CardHeader>
@@ -501,35 +412,35 @@ const BoothDetail = () => {
                       <div className="flex justify-between">
                         <span className="text-gray-600">Revenue:</span>
                         <span className="font-semibold text-green-600">
-                          {formatCurrency(boothData.analytics.revenue_generated)}
+                          {moneyLabel(boothData.analytics.revenue_generated,boothData.deal?.currency||boothData.currency)}
                         </span>
                       </div>
                       <div className="border-t pt-2" />
                       <div className="flex justify-between">
                         <span className="text-gray-600">Visitors:</span>
                         <span className="font-semibold">
-                          {boothData.analytics.visitor_count.toLocaleString()}
+                          {metricLabel(boothData.analytics.visitor_count)}
                         </span>
                       </div>
                       <div className="border-t pt-2" />
                       <div className="flex justify-between">
                         <span className="text-gray-600">Lead Conversions:</span>
                         <span className="font-semibold">
-                          {boothData.analytics.lead_conversions}
+                          {metricLabel(boothData.analytics.lead_conversions)}
                         </span>
                       </div>
                       <div className="border-t pt-2" />
                       <div className="flex justify-between">
                         <span className="text-gray-600">Satisfaction:</span>
                         <span className="font-semibold">
-                          {boothData.analytics.satisfaction_score}/5.0
+                          {metricLabel(boothData.analytics.satisfaction_score,"/5.0")}
                         </span>
                       </div>
                       <div className="border-t pt-2" />
                       <div className="flex justify-between">
                         <span className="text-gray-600">Utilization:</span>
                         <span className="font-semibold">
-                          {boothData.analytics.utilization_rate}%
+                          {metricLabel(boothData.analytics.utilization_rate,"%")}
                         </span>
                       </div>
                     </div>
@@ -545,7 +456,7 @@ const BoothDetail = () => {
                   <TabsTrigger value="overview">Overview</TabsTrigger>
                   <TabsTrigger value="timeline">Timeline</TabsTrigger>
                 </TabsList>
-                
+
                 <TabsContent value="overview" className="space-y-4">
                   <Card>
                     <CardHeader>
@@ -576,7 +487,7 @@ const BoothDetail = () => {
                       </div>
                     </CardContent>
                   </Card>
-                  
+
                   <Card>
                     <CardHeader>
                       <CardTitle>
@@ -603,7 +514,7 @@ const BoothDetail = () => {
                     </CardContent>
                   </Card>
                 </TabsContent>
-                
+
                 <TabsContent value="timeline" className="space-y-4">
                   <Card>
                     <CardHeader>

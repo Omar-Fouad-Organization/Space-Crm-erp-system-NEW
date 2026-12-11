@@ -1,3 +1,5 @@
+import {useRecordOptions} from '@/hooks/useRecordOptions';
+import {useExhibitionField} from '@/components/forms/useExhibitionField';
 import React from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -43,19 +45,21 @@ const taskFormSchema = z.object({
   deal_id: z.string().optional(),
   client_id: z.string().optional(),
   due_date: z.date({
-    required_error: 'Due date is required',
+    error: 'Due date is required',
   }),
   priority: z.enum(['low', 'medium', 'high', 'urgent'], {
-    required_error: 'Priority is required',
+    error: 'Priority is required',
   }),
 });
 
 type TaskFormValues = z.infer<typeof taskFormSchema>;
 
 interface CreateTaskDialogProps {
+  initialData?: any;
+  followup?: {meeting_id:number;exhibition_id:number;assignees:any[]};
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: CreateTaskForm) => void;
+  onSubmit: (data: CreateTaskForm) => Promise<boolean | void> | boolean | void;
 }
 
 // Mock data
@@ -76,7 +80,12 @@ const mockClients = [
   { id: '3', company_name: 'EcoSolutions Ltd' },
 ];
 
-export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: CreateTaskDialogProps) {
+export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initialData, followup }: CreateTaskDialogProps) {
+  const exhibition=useExhibitionField(open,'task-exhibition',initialData);
+  const users=useRecordOptions('users',open&&!followup);
+  const mockUsers=followup?.assignees||users;
+  const mockClients=useRecordOptions('clients',open&&!followup);
+  const mockDeals=useRecordOptions('deals',open&&!followup);
   const form = useForm<TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
     defaultValues: {
@@ -90,18 +99,20 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
     },
   });
 
-  const handleSubmit = (values: TaskFormValues) => {
+  React.useEffect(()=>{if(open&&initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});},[open,initialData,form]);
+
+  const handleSubmit = async (values: TaskFormValues) => {
     const taskData: CreateTaskForm = {
       title: values.title,
       description: values.description,
       assigned_user_id: values.assigned_user_id,
       deal_id: values.deal_id,
       client_id: values.client_id,
-      due_date: values.due_date.toISOString().split('T')[0],
+      due_date: format(values.due_date,'yyyy-MM-dd'),
       priority: values.priority,
     };
 
-    onSubmit(taskData);
+    if(await onSubmit({...taskData,...(followup?{exhibition_id:followup.exhibition_id}:exhibition.payload)})===false)return;
     form.reset();
   };
 
@@ -114,7 +125,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Create New Task</DialogTitle>
+          <DialogTitle>{followup?'Create Follow-up Task':initialData?'Edit Task':'Create New Task'}</DialogTitle>
           <DialogDescription>
             Create a new task and assign it to a team member.
           </DialogDescription>
@@ -166,7 +177,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Assign To *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select user" />
@@ -194,7 +205,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Priority *</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select priority" />
@@ -213,15 +224,16 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
               />
             </div>
 
+            {followup&&<p>Source B2B meeting #{followup.meeting_id} · Exhibition #{followup.exhibition_id}. Only enter information the assignee may access. Internal B2B notes are not copied.</p>}
             {/* Related Items */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!followup&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
                 control={form.control}
                 name="deal_id"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Related Deal</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select deal (optional)" />
@@ -253,7 +265,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Related Client</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select client (optional)" />
@@ -275,7 +287,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
                   </FormItem>
                 )}
               />
-            </div>
+            </div>}
 
             {/* Due Date */}
             <FormField
@@ -320,12 +332,13 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit }: Creat
               )}
             />
 
+            {!followup&&exhibition.field}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={handleClose}>
                 Cancel
               </Button>
               <Button type="submit" className="crm-button-primary">
-                Create Task
+                {followup?'Create Follow-up Task':initialData?'Save Task':'Create Task'}
               </Button>
             </DialogFooter>
           </form>

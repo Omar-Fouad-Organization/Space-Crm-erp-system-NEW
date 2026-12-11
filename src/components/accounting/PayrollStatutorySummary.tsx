@@ -1,0 +1,6 @@
+import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
+type Calculation={policy_reference:string;tax_minor:number;employee_contribution_minor:number;employer_contribution_minor:number};
+export default function PayrollStatutorySummary({value,rtl,current=false}:{value:Calculation;rtl:boolean;current?:boolean}){
+ const t=(en:string,ar:string)=>rtl?ar:en,money=(n:number)=>(n/100).toFixed(2);
+ return <Card><CardHeader><CardTitle>{current?t('Current reviewed payroll calculation','حساب الرواتب المراجع الحالي'):t('Original reviewed payroll calculation','حساب الرواتب الأصلي المراجع')}</CardTitle><CardDescription>{value.policy_reference} · {t('Employee withholdings and additional employer cost remain separate from commission cash.','تظل استقطاعات الموظف وتكلفة صاحب العمل الإضافية منفصلة عن نقدية العمولات.')}</CardDescription></CardHeader><CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">{[[t('Income tax','ضريبة الدخل'),value.tax_minor],[t('Employee insurance','تأمينات الموظف'),value.employee_contribution_minor],[t('Employer contribution','مساهمة صاحب العمل'),value.employer_contribution_minor]].map(([label,n])=><div key={String(label)}><p className="text-muted-foreground">{label}</p><bdi dir="ltr">{money(Number(n))} EGP</bdi></div>)}</CardContent></Card>;
+}

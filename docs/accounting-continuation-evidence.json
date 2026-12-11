@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-11",
+  "base_commit": "8146403e34f85405b8b503676ee1c04a87cd335b",
+  "scope": "Local synthetic verification only; not deployed or operationally activated",
+  "erp_full_suite": {"passed": 649, "assertions": 7141, "seconds": 715.49, "exit_code": 0, "warning_and_risky_failures_enabled": true},
+  "current_backend_snapshot": {"changed_files": 25, "byte_identical_to_test_runtime": true},
+  "frontend": {"tests_passed": 53, "typescript": "PASS", "production_build": "PASS", "late_zero_earning_form_fix_retested": true},
+  "native_chrome": {
+    "normal_session_authentication": true,
+    "statement_pdf_download_bytes": 50284,
+    "statement_xlsx_download_bytes": 5456,
+    "reviewed_beneficiary_and_salary_instructions": "PASS",
+    "presentation_version_and_pdf_xlsx_exports": "PASS",
+    "joint_acquisition_return_supplier_credit_post_and_pdf": "PASS",
+    "configured_synthetic_payroll_and_separate_salary_leg": "PASS",
+    "payroll_correction_original_785_corrected_945_remaining_160": "PASS",
+    "original_english_arabic_payroll_pdf_download": "PASS",
+    "original_business_and_commission_record_hashes_preserved": true,
+    "protection_disabled": false
+  },
+  "visual_review": {"presentation_pdf_pages": 10, "acquisition_return_pdf_pages": 1, "payroll_pdf_pages": 4, "independent_xlsx_numeric_and_five_sheet_open": "PASS", "current_noncurrent_sheet_visual": "PASS", "native_excel_tested": false},
+  "security_audits": {"erp_composer_advisories": 0, "website_composer_advisories": 0, "frontend_registry_packages": 365, "frontend_applicable_advisories": 0, "npm_cli_audit_claimed": false, "dependency_changes": false},
+  "recovery": {"payroll_synthetic_database": {"tables": 174, "rows": 270, "triggers": 198, "exact_restore": true, "source_unchanged": true}, "issued_private_files": {"files": 3, "database_and_restored_sha256_match": true, "original_files_unchanged": true}, "hosted_or_offsite_certification": false},
+  "remote_prs": {"erp_6": {"state": "open", "draft": true, "merged": false}, "website_4": {"state": "open", "draft": true, "merged": false}, "current_local_changes_published": false, "current_github_actions_result_claimed": false},
+  "no_operational_migration_or_record_change": true,
+  "no_merge_or_deployment": true,
+  "eta_transport_real_provider_tested": false,
+  "whole_original_finance_brief_complete": false
+}
