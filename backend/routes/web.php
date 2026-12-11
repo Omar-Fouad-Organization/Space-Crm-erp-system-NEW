@@ -6,6 +6,18 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, \App\Http\Middleware\FetchAccountingPdf::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
+    $fiscal=\App\Http\Controllers\AccountingFiscalController::class;
+    Route::get('{entity}/fiscal',[$fiscal,'overview'])->whereNumber('entity');
+    Route::post('{entity}/fiscal/profiles/{profile}/block',[$fiscal,'block'])->whereNumber(['entity','profile']);
+    Route::post('{entity}/fiscal/intents/{intent}/withdraw',[$fiscal,'withdraw'])->whereNumber(['entity','intent']);
+    Route::post('{entity}/fiscal/profiles',[$fiscal,'profile'])->whereNumber('entity');
+    Route::post('{entity}/fiscal/profiles/{profile}/review',[$fiscal,'reviewProfile'])->whereNumber(['entity','profile']);
+    Route::post('{entity}/fiscal/intents',[$fiscal,'prepare'])->whereNumber('entity');
+    Route::post('{entity}/fiscal/intents/{intent}/review',[$fiscal,'review'])->whereNumber(['entity','intent']);
+    Route::get('{entity}/fiscal/intents/{intent}/signing-request',[$fiscal,'signingRequest'])->whereNumber(['entity','intent']);
+    Route::post('{entity}/fiscal/intents/{intent}/signature',[$fiscal,'sign'])->whereNumber(['entity','intent']);
+    Route::post('{entity}/fiscal/intents/{intent}/queue',[$fiscal,'queue'])->whereNumber(['entity','intent']);
+    Route::post('{entity}/fiscal/intents/{intent}/status',[$fiscal,'poll'])->whereNumber(['entity','intent']);
     Route::get('{entity}/evidence-sources',[$c,'evidenceSources'])->whereNumber('entity');
     Route::get('{entity}/operations/{operation}/evidence',[$c,'evidenceOverview'])->whereNumber(['entity','operation']);
     Route::post('{entity}/operations/{operation}/evidence',[$c,'evidenceUpload'])->whereNumber(['entity','operation']);

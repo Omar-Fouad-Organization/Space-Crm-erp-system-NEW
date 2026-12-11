@@ -1,5 +1,7 @@
 # Accounting continuation and Chrome downloads — 11 December 2026
 
+Subsequent work and its current verification/activation boundaries are documented in [Historical closing facts, acquisition amendments and fiscal workflow](accounting-historical-acquisition-fiscal-review.md). In particular, the ETA transport-only code gaps listed below are historical findings, superseded by that report; actual authority acceptance remains unverified.
+
 Continues from `8146403` on `codex/accounting-foundation`. This is local implementation and isolated verification, not a deployment or certification that every requirement of the original finance brief is finished. This report supersedes the earlier completion review's unresolved Chrome/PDF, payroll-controls, statement-presentation and physical-acquisition-return entries.
 
 ## Delivered behavior

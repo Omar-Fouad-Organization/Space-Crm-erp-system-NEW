@@ -42,14 +42,16 @@ class AccountingEtaTransport
   });
  }
  /** One request only. Callers must retain an immutable intent before invoking and reconcile unknown outcomes. */
- public function submit(string $channel,#[\SensitiveParameter]array $payload):array {
+ public function submit(string $channel,#[\SensitiveParameter]array $payload):array{return $this->submitPayload($channel,$payload);}
+ public function submitJson(string $channel,#[\SensitiveParameter]string $json):array{app(AccountingEtaCanonical::class)->serialize($json);return $this->submitPayload($channel,json_decode($json,true,32,JSON_THROW_ON_ERROR),$json);}
+ private function submitPayload(string $channel,#[\SensitiveParameter]array $payload,?string $raw=null):array {
   $c=$this->configured($channel);$key=$channel==='invoice'?'documents':'receipts';
   abort_unless(isset($payload[$key])&&is_array($payload[$key])&&array_is_list($payload[$key])&&count($payload[$key])>=1&&count($payload[$key])<=100&&strlen(json_encode($payload,JSON_THROW_ON_ERROR))<=1048576,422,'Use a bounded reviewed fiscal payload.');
   abort_if(array_diff(array_keys($payload),$channel==='invoice'?['documents']:['receipts','signatures']),422);
   if($channel==='receipt')abort_unless(!empty($payload['signatures'])&&is_array($payload['signatures']),422,'Approved receipt submission signatures are required.');
   foreach($payload[$key]as$document){abort_unless(is_array($document),422);if($channel==='invoice')abort_unless(is_string($document['internalId']??null)&&strlen($document['internalId'])<=100&&!empty($document['signatures'])&&is_array($document['signatures']),422,'Reviewed invoice identity and signatures are required.');}
   $token=$this->token($channel);[, $api]=$this->endpoints();$path=$channel==='invoice'?'/api/v1.0/documentsubmissions/':'/api/v1/receiptsubmissions';
-  try{$response=$this->request()->withToken($token)->post($api.$path,$payload);}catch(\Throwable){return ['outcome'=>'unknown','reason'=>'transport_interrupted','retry_submission'=>false];}
+  try{$response=($raw===null?$this->request()->withToken($token)->post($api.$path,$payload):$this->request()->withToken($token)->withBody($raw,'application/json')->send('POST',$api.$path));}catch(\Throwable){return ['outcome'=>'unknown','reason'=>'transport_interrupted','retry_submission'=>false];}
   if($response->status()===401){Cache::forget($this->tokenKey($channel,$c));return ['outcome'=>'authentication_rejected','retry_submission'=>false];}
   if($response->status()===429){$retry=$response->header('Retry-After');return ['outcome'=>'throttled','retry_after_seconds'=>is_string($retry)&&ctype_digit($retry)?min(86400,max(1,(int)$retry)):60,'retry_submission'=>false];}
   if($response->status()!==202)return ['outcome'=>in_array($response->status(),[400,403,413],true)?'rejected':'unknown','http_status'=>$response->status(),'retry_submission'=>false];
@@ -65,6 +67,6 @@ class AccountingEtaTransport
   if($response->status()!==200)return ['outcome'=>'unavailable','http_status'=>$response->status(),'tax_valid'=>false];
   $d=$response->json();$status=strtolower($channel==='invoice'?($d['status']??''):($d['receipt']['status']??''));
   if(!in_array($status,['submitted','valid','invalid','rejected','cancelled'],true))return ['outcome'=>'unsupported_status','tax_valid'=>false];
-  return ['outcome'=>$status,'tax_valid'=>$status==='valid','response_sha256'=>hash('sha256',$response->body()),'validation_results'=>$d['validationResults']??null];
+  return ['outcome'=>$status,'tax_valid'=>$status==='valid','response_sha256'=>hash('sha256',$response->body()),'validation_results'=>$d['validationResults']??null,'document_uuid'=>$channel==='invoice'?($d['uuid']??null):($d['receipt']['uuid']??null),'internal_id'=>$channel==='invoice'?($d['internalId']??$d['document']['internalId']??null):($d['receipt']['receiptNumber']??null),'issuer_id'=>$channel==='invoice'?($d['issuerId']??$d['document']['issuer']['id']??null):($d['receipt']['seller']['sellerId']??null),'gross'=>$channel==='invoice'?($d['totalAmount']??$d['document']['totalAmount']??null):($d['receipt']['totalAmount']??null)];
  }
 }

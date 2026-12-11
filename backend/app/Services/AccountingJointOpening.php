@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\{DB,Schema};
 class AccountingJointOpening
 {
     public const BASIS='unperformed_unremitted_vat_reconciled_commission';
+    public function basis(string $basis):bool{return in_array($basis,[self::BASIS,AccountingHistoricalPerformance::JOINT],true);}
     public function enabled():bool
     {
         return (bool)config('accounting.joint_opening_enabled')&&Schema::hasTable('accounting_joint_opening_links')
@@ -28,7 +29,7 @@ class AccountingJointOpening
     public function guard(?int $enrollment=null):void { abort_unless($this->enabled(),503,'Joint customer/commission continuity dependencies are disabled.');if($enrollment)app(AccountingOpeningAdjustments::class)->guard($enrollment); }
     public function validatePlans(int $entity,array $customers,array $lines,string $boundary,object $actor):void
     {
-        $joint=array_filter($customers,fn($c)=>$c['evidence']['basis']===self::BASIS);if(!$joint)return;$this->guard();
+        $joint=array_filter($customers,fn($c)=>$this->basis($c['evidence']['basis']));if(!$joint)return;$this->guard();
         app(AccountingHistoricalCommissions::class)->permission($actor,'view');
         $plans=app(AccountingHistoricalCommissions::class)->plans($entity,$lines,$boundary,$actor);
         foreach($joint as$c){$p=collect($plans)->first(fn($p)=>(int)$p['account']['id']===(int)$c['evidence']['commission_account_id']);
@@ -47,7 +48,7 @@ class AccountingJointOpening
     }
     public function record(object $j,object $root,array $customers):void
     {
-        foreach($customers as$c)if($c['evidence']['basis']===self::BASIS){$this->guard();
+        foreach($customers as$c)if($this->basis($c['evidence']['basis'])){$this->guard();
             $customer=DB::table('accounting_customer_opening_adoptions')->where('opening_id',$root->id)->where('deal_id',$c['deal']['id'])->firstOrFail();
             $commission=DB::table('accounting_historical_commission_profiles')->where('opening_id',$root->id)->where('commission_account_id',$c['evidence']['commission_account_id'])->firstOrFail();
             DB::table('accounting_joint_opening_links')->insert(['entity_id'=>$j->entity_id,'opening_id'=>$root->id,'enrollment_id'=>$customer->enrollment_id,'commission_profile_id'=>$commission->id,'commission_account_id'=>$commission->commission_account_id,'deal_id'=>$c['deal']['id'],'opening_cash_minor'=>$c['cash_minor'],...(isset($c['adjustments'])?['opening_refunds_minor'=>$c['adjustments']['returned_minor'],'opening_credits_minor'=>$c['adjustments']['credit_minor']]:[]),'customer_snapshot_sha256'=>$customer->snapshot_sha256,'commission_snapshot_sha256'=>$commission->snapshot_sha256,'created_at'=>now()]);

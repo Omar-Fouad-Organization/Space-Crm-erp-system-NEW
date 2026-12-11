@@ -29,6 +29,7 @@ return [
     'customer_opening_enabled' => env('ACCOUNTING_CUSTOMER_OPENING_ENABLED', false),
     'historical_opening_enabled' => env('ACCOUNTING_HISTORICAL_OPENING_ENABLED', false),
     'cutover_review_enabled' => env('ACCOUNTING_CUTOVER_REVIEW_ENABLED', false),
+    'historical_performance_enabled'=>env('ACCOUNTING_HISTORICAL_PERFORMANCE_ENABLED',false),
     'currency' => 'EGP',
     'timezone' => 'Africa/Cairo',
 ];
