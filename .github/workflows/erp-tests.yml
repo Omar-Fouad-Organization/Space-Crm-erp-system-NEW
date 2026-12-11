@@ -2,9 +2,9 @@ name: ERP isolated MySQL tests
 
 on:
   pull_request:
-    branches: [codex/phase-6-participant-portal-api, feat/laravel-mysql-original-ui, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking]
+    branches: [main, codex/phase-6-participant-portal-api, feat/laravel-mysql-original-ui, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking]
   push:
-    branches: [codex/accounting-foundation, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking, codex/phase-6-participant-portal-api]
+    branches: [main, codex/accounting-foundation, codex/phase-1-erp-security, codex/phase-2-granular-authorization, codex/phase-3-cms-integration, codex/phase-4-registrations, codex/phase-5-b2b-matchmaking, codex/phase-6-participant-portal-api]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
           MYSQL_USER: erp_ci
           MYSQL_PASSWORD: disposable_test_only
         ports:
-          - 3306/tcp
+          - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping --silent"
           --health-interval=10s
