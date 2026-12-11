@@ -3,7 +3,7 @@ use App\Http\Controllers\CrmController;
 use App\Http\Controllers\SessionController;
 use App\Http\Middleware\CrmAuthenticated;
 use Illuminate\Support\Facades\Route;
-Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:120,1,accounting'])->group(function () {
+Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, \App\Http\Middleware\FetchAccountingPdf::class, 'throttle:120,1,accounting'])->group(function () {
     $c = \App\Http\Controllers\AccountingController::class;
     Route::get('/', [$c, 'index']);
     Route::get('{entity}/evidence-sources',[$c,'evidenceSources'])->whereNumber('entity');
@@ -18,6 +18,8 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/bank-statements/xlsx',[$c,'bankWorkbook'])->whereNumber('entity');
     Route::post('{entity}/bank-statements/{statement}/allocations',[$c,'bankAllocate'])->whereNumber(['entity','statement']);
     Route::post('{entity}/bank-statements/{statement}/allocations/{allocation}/release',[$c,'bankAllocationRelease'])->whereNumber(['entity','statement','allocation']);
+    Route::get('{entity}/presentation-versions',[$c,'presentationVersions'])->whereNumber('entity');
+    Route::get('{entity}/statement-exports/{format}',[$c,'statementExport'])->whereNumber('entity')->whereIn('format',['xlsx','pdf']);
     Route::get('{entity}/statements.{format}',[$c,'statementExport'])->whereNumber('entity')->whereIn('format',['xlsx','pdf']);
     Route::get('{entity}/cash-forecasts',[$c,'cashForecastChoices'])->whereNumber('entity');
     Route::get('{entity}/cash-forecasts/report',[$c,'cashForecast'])->whereNumber('entity');
@@ -26,6 +28,8 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/period-reviews',[$c,'preparePeriodReview'])->whereNumber('entity');
     Route::post('{entity}/period-reviews/{review}/review',[$c,'reviewPeriod'])->whereNumber(['entity','review']);
     Route::get('{entity}/expense-options',[$c,'expenseOptions'])->whereNumber('entity');
+    Route::get('{entity}/acquisition-return-options',[$c,'acquisitionReturnOptions'])->whereNumber('entity');
+    Route::post('{entity}/acquisition-returns/{operation}/post',[$c,'postAcquisitionReturn'])->whereNumber(['entity','operation']);
     Route::get('{entity}/lifecycle-options',[$c,'lifecycleOptions'])->whereNumber('entity');
     Route::get('{entity}/recognition-options',[$c,'recognitionOptions'])->whereNumber('entity');
     Route::get('{entity}/bank-statements',[$c,'bankOverview'])->whereNumber('entity');
@@ -35,6 +39,8 @@ Route::prefix('api/accounting')->middleware([CrmAuthenticated::class, 'throttle:
     Route::post('{entity}/bank-statements/{statement}/matches/{match}/release',[$c,'bankRelease'])->whereNumber(['entity','statement','match']);
     Route::post('{entity}/bank-statements/{statement}/review',[$c,'bankReview'])->whereNumber(['entity','statement']);
     Route::get('{entity}/payroll-summary/{run}',[$c,'payrollSummary'])->whereNumber(['entity','run']);
+    Route::get('{entity}/payroll-controls',[$c,'payrollControls'])->whereNumber('entity');
+    Route::get('{entity}/payroll-instructions',[$c,'payrollInstructions'])->whereNumber('entity');
     Route::get('{entity}/payroll-options',[$c,'payrollOptions'])->whereNumber('entity');
     Route::get('{entity}/budget-reports/{budget}',[$c,'budgetReport'])->whereNumber(['entity','budget']);
     Route::get('{entity}/operation-sources/{operation}',[$c,'operationSource'])->whereNumber(['entity','operation']);

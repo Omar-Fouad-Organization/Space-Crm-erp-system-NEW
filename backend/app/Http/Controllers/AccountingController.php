@@ -22,11 +22,14 @@ class AccountingController extends Controller
     public function statementExport(int $entity,string $format,Request $r,\App\Services\AccountingStatementExports $s){$input=$r->query();$language=$input['language']??'en';abort_unless(in_array($language,['en','ar'],true),422);unset($input['language']);$bytes=$s->$format($entity,$input,$r->user(),$language);return response($bytes,200,['Content-Type'=>$format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition'=>'attachment; filename="management-statements-'.$language.'.'.$format.'"','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
     public function cashForecastChoices(int $entity,Request $r,\App\Services\AccountingCashForecast $s){return response()->json($s->choices($entity,$r->user()));}
     public function cashForecast(int $entity,Request $r,\App\Services\AccountingCashForecast $s){return response()->json($s->report($entity,$r->query(),$r->user()));}
+    public function presentationVersions(int $entity,Request $r,\App\Services\AccountingPresentation $s){return response()->json($s->versions($entity,$r->user()));}
     public function managementReport(int $entity,string $report,Request $r,\App\Services\AccountingManagement $s){return response()->json($s->$report($entity,$r->query(),$r->user()));}
     public function periodReviews(int $entity,Request $r,\App\Services\AccountingPeriodReview $s){return response()->json($s->overview($entity,$r->user()));}
     public function preparePeriodReview(int $entity,Request $r,\App\Services\AccountingPeriodReview $s){return response()->json(['id'=>$s->prepare($entity,$r->all(),$r->user())],201);}
     public function reviewPeriod(int $entity,int $review,Request $r,\App\Services\AccountingPeriodReview $s){$s->review($entity,$review,$r->all(),$r->user());return response()->json(['ok'=>true]);}
     public function expenseOptions(int $entity,Request $r,\App\Services\AccountingEmployeeExpenses $s){return response()->json($s->options($entity,$r->user()));}
+    public function acquisitionReturnOptions(int $entity,Request $r,\App\Services\AccountingAcquisitionReturns $s){return response()->json($s->options($entity,$r->user()));}
+    public function postAcquisitionReturn(int $entity,int $operation,Request $r,\App\Services\AccountingAcquisitionReturns $s){return response()->json($s->post($entity,$operation,$r->user()));}
     public function lifecycleOptions(int $entity,Request $r,\App\Services\AccountingLifecycle $s){return response()->json($s->options($entity,$r->user()));}
     public function recognitionOptions(int $entity,Request $r,\App\Services\AccountingRecognition $s){return response()->json($s->options($entity,$r->user()));}
     public function bankOverview(int $entity,Request $r,\App\Services\AccountingBankReconciliation $s){return response()->json($s->overview($entity,$r->user()));}
@@ -37,6 +40,8 @@ class AccountingController extends Controller
     public function bankReview(int $entity,int $statement,Request $r,\App\Services\AccountingBankReconciliation $s){$s->review($entity,$statement,$r->all(),$r->user());return response()->noContent();}
     public function budgetReport(int $entity,int $budget,Request $r,\App\Services\AccountingBudgets $s){return response()->json($s->report($entity,$budget,$r->user()));}
     public function operationSource(int $entity,int $operation,Request $r,\App\Services\AccountingOperations $s){return response()->json($s->sourceView($entity,$operation,$r->user()));}
+    public function payrollControls(int $entity,Request $r,\App\Services\AccountingPayrollControls $s){return response()->json($s->report($entity,$r->query(),$r->user()));}
+    public function payrollInstructions(int $entity,Request $r,\App\Services\AccountingPayrollControls $s){return response($s->csv($entity,$r->query(),$r->user()),200,['Content-Type'=>'text/csv; charset=UTF-8','Content-Disposition'=>'attachment; filename="payroll-review-instructions.csv"','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
     public function payrollSummary(Request $request,int $entity,int $run){return response()->json(app(\App\Services\AccountingPayrollAdjustments::class)->summary($entity,$run,$request->user()));}
     public function payrollOptions(Request $request,int $entity){return response()->json(app(\App\Services\AccountingPayroll::class)->options($entity,$request->user()));}
     public function operations(int $entity,string $domain,Request $r,\App\Services\AccountingOperations $s){return response()->json($s->overview($entity,$domain,$r->user(),$r->query()));}

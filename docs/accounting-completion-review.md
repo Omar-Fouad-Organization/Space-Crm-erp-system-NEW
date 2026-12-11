@@ -1,3 +1,7 @@
+# Current continuation
+
+See [11 December continuation verification](accounting-continuation-verification.md) for the subsequent Chrome PDF fix, payroll controls/calculations, current/noncurrent presentation, coordinated acquisition returns and inactive ETA transport. Its dated results supersede the older unresolved entries below; this earlier checkpoint remains as the historical audit trail.
+
 # Accounting completion review
 
 Status: implementation and independent verification in progress. This is the current scope inventory; earlier chronological “next boundary” entries in the accounting documents are historical, not a current completion claim.
