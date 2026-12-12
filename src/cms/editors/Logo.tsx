@@ -1,3 +1,4 @@
+import {prepareLogo} from '../prepareLogo';
 // Reused from Premium-website @ 080ea485; original fields and editing logic retained.
 // ERP-local presentation, capability controls, scoped API, and isolated previews; no website providers/CSS.
 import { useEffect, useState } from "react";
@@ -68,9 +69,11 @@ const AdminLogo = () => {
       if (!canReplace(key)) throw new Error('Replacing this asset requires media upload, branding editing and publication permissions.');
       if (!['image/jpeg','image/png','image/webp','image/gif','image/x-icon','image/vnd.microsoft.icon'].includes(file.type)) throw new Error('Use PNG, JPG, WebP, GIF or ICO. SVG and executable files are not supported.');
       if (file.size > (favicon ? 1 : 5) * 1024 * 1024) throw new Error(`${title} must be smaller than ${favicon ? 1 : 5} MB.`);
-      setBusy(true); setStage('Uploading…');
-      const path = `${key}-${Date.now()}.${file.name.split('.').pop()}`;
-      const result = await api.storage.from('premium_logos').upload(path,file);
+      setBusy(true); setStage('Preparing image…');
+      const asset = favicon ? file : await prepareLogo(file);
+      setStage('Uploading…');
+      const path = `${key}-${Date.now()}.${asset.name.split('.').pop()}`;
+      const result = await api.storage.from('premium_logos').upload(path,asset);
       if (result.error) throw result.error;
       uploaded = true;
       const publicUrl = api.storage.from('premium_logos').getPublicUrl(path).data.publicUrl;
@@ -89,7 +92,9 @@ const AdminLogo = () => {
       toast({title:'Saved',description:`${title} uploaded, publicly readable and confirmed in the CMS. Refresh the public website to see the change.`});
     } catch (error: unknown) {
       if (saveStarted) setLoadError('The branding save could not be confirmed. Reload to read its current value');
-      const message = (error as {message?:string}).message || `Failed to save ${title.toLowerCase()}.`;
+      const message = !uploaded && (error as {status?:number}).status===422
+        ? 'Image rejected. Try a transparent PNG up to 2048 pixels wide. '+((error as Error).message || '')
+        : (error as {message?:string}).message || `Failed to save ${title.toLowerCase()}.`;
       toast({title:`${title} not confirmed`,description:(uploaded ? 'Image upload succeeded; the branding update was not confirmed. ' : '')+message,variant:'destructive'});
     } finally {
       setBusy(false); setStage(''); input.value='';
@@ -135,7 +140,7 @@ const AdminLogo = () => {
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   {footer && !footerUrl ? 'The footer uses the header logo until you upload a separate image. ' : ''}
-                  Use a horizontal PNG or WebP with a transparent background, up to 5 MB.
+                  Use a horizontal PNG or WebP with a transparent background, up to 5 MB. Large PNGs are resized and transparent margins trimmed before upload.
                 </p>
                 <input type="file" id={inputId} accept="image/png,image/jpeg,image/webp,image/gif,.ico"
                   className="hidden" disabled={!canReplace(key) || busy}
