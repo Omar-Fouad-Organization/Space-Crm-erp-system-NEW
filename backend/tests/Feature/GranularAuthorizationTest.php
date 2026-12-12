@@ -274,6 +274,46 @@ class GranularAuthorizationTest extends TestCase
         $this->getJson('/api/metadata')->assertOk()->assertJsonMissingPath('resources.employees.fields.salary');
     }
 
+    public function test_optional_salary_edits_preserve_the_distinction_between_blank_and_zero(): void
+    {
+        $input=['name'=>'Staff record','user_id'=>$this->sales->id,'department'=>'Sales','position'=>'Salesperson',
+            'hire_date'=>'2027-01-01','salary'=>null,'currency'=>'EGP','status'=>'active'];
+        $employee=$this->save('employees',$input);
+        $path='/api/records/employees/'.$employee['id'];
+        $this->putJson($path,[...$input,'salary'=>'0'])->assertOk()->assertJsonPath('data.salary','0.00');
+        $hr=$this->staff('hr');
+        $this->overrides($hr,['employees.salary.edit'=>false]);
+        $this->actingAs($hr)->putJson($path,$input)->assertForbidden();
+        $this->assertDatabaseHas('employees',['id'=>$employee['id'],'salary'=>'0.00']);
+        $this->actingAs($this->admin)->putJson($path,$input)->assertOk()->assertJsonPath('data.salary',null);
+    }
+
+    public function test_restricted_relationship_labels_and_commissions_are_not_exposed_in_other_views(): void
+    {
+        $this->overrides($this->sales,['clients.view'=>false,'commissions.view'=>false]);
+        DB::table('deals')->where('id',$this->deals[0]['id'])->update(['attributes'=>json_encode(['client_id_label'=>'Private label'])]);
+        $this->actingAs($this->sales)->getJson('/api/records/deals/'.$this->deals[0]['id'])->assertOk()
+            ->assertJsonMissingPath('data.client_id')->assertJsonMissingPath('data.client_id_label');
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonCount(1,'totals')->assertJsonMissingPath('totals.0.commission');
+    }
+
+    public function test_disconnected_or_denied_staff_links_do_not_disclose_cached_directory_data(): void
+    {
+        $employee=$this->save('employees',['name'=>'Sales colleague','user_id'=>$this->sales->id,'department'=>'Sales','position'=>'Salesperson',
+            'hire_date'=>'2027-01-01','currency'=>'EGP','status'=>'active','attributes'=>['manager_id_label'=>'Former manager']]);
+        $meeting=$this->save('meetings',['name'=>'Sales review','deal_id'=>$this->deals[0]['id'],'organizer_id'=>$this->admin->id,
+            'meeting_date'=>'2027-01-10','meeting_time'=>'10:00','duration'=>60,'status'=>'scheduled','attendee_ids'=>[$this->peer->id]]);
+        $hr=$this->staff('hr');
+        $this->member($hr,$this->a['id']);
+        $this->overrides($hr,['users.view'=>false]);
+        $this->actingAs($hr)->getJson('/api/records/employees/'.$employee['id'])->assertOk()
+            ->assertJsonMissingPath('data.manager_id_label')->assertJsonMissingPath('data.email')->assertJsonMissingPath('data.user_id');
+        $this->getJson('/api/records/meetings/'.$meeting['id'])->assertOk()
+            ->assertJsonMissingPath('data.attendee_names')->assertJsonMissingPath('data.attendee_ids')->assertJsonMissingPath('data.organizer_id');
+        $this->actingAs($this->admin)->getJson('/api/records/meetings/'.$meeting['id'])->assertOk()
+            ->assertJsonPath('data.attendee_ids.0',$this->peer->id);
+    }
+
     public function test_current_recipient_access_is_checked_when_background_reminders_run(): void
     {
         $task=$this->save('tasks',['name'=>'Reminder target','exhibition_id'=>$this->a['id'],'assigned_user_id'=>$this->sales->id,

@@ -75,9 +75,14 @@ class IntakeReceiverController extends Controller
         $controls=[];
         foreach(['exhibitor','sponsor','buyer','visitor','general'] as $type) {
             $row=DB::table('registration_controls')->where('site',config('intake.site'))->where('exhibition_id',$event->id)->where('type',$type)->first();
+            // The original staging agreement never authorized real submissions.
+            if ($row?->policy_version === 'phase12-synthetic-v1') {
+                $row = null;
+            }
             $open=$row && $row->enabled && !in_array($event->status,['cancelled','completed','postponed'],true)
                 && (!$row->opens_at || now()->gte($row->opens_at)) && (!$row->closes_at || now()->lt($row->closes_at))
-                && $row->policy_version && $row->privacy_notice_en && $row->privacy_notice_ar && ($type!=='visitor' || $row->dates_approved);
+                && $row->policy_version && $row->privacy_notice_en && $row->privacy_notice_ar
+                && ($type!=='visitor' || ($row->dates_approved && !empty(json_decode($row->visit_dates??'[]', true))));
             $controls[$type]=['open'=>(bool)$open,'dates'=>$row?->dates_approved ? json_decode($row->visit_dates??'[]',true):[],
                 'timezone'=>$row->timezone??'Africa/Cairo','policy_version'=>$row->policy_version??null,'version'=>$row->version??0,
                 'privacy_notice_en'=>$row->privacy_notice_en??null,'privacy_notice_ar'=>$row->privacy_notice_ar??null];

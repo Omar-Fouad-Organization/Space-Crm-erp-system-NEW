@@ -220,6 +220,11 @@ class WorkflowTest extends TestCase
             "amount" => "200",
         ]);
         $this->approve($credit)->assertOk();
+        // The installment already carries 500 in net receipts plus 200 in credits.
+        $this->putJson('/api/records/payment_schedules/'.$f['schedule']['id'], [
+            'name' => 'Retain the credited installment', 'deal_id' => $f['deal']['id'],
+            'amount' => '699.99', 'due_date' => $f['schedule']['due_date'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('amount');
         $this->getJson("/api/records/payment_schedules/" . $f["schedule"]["id"])
             ->assertJsonPath("data.remaining_amount", "300.00")
             ->assertJsonPath("data.credit_amount", "200.00");
@@ -283,6 +288,8 @@ class WorkflowTest extends TestCase
             ->assertOk()
             ->assertJsonPath("metrics.payments_collected", "800.00")
             ->assertJsonPath("metrics.commission_paid", "40.00");
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('totals.0.received', '800.00');
+        $this->assertCount(5, $this->getJson('/api/workspace/cash-movements')->assertOk()->json('data'));
     }
     public function test_correction_rejects_cross_deal_references_and_credit_overallocation(): void
     {

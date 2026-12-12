@@ -227,3 +227,66 @@
   .crm-status-info {
     @apply bg-crm-info/10 text-crm-info border-crm-info/20;
   }
+
+/* Mobile page layout */
+@media (max-width: 767px) {
+  /* Keep page actions below the heading when they cannot share a row. */
+  main .flex.justify-between:has(h1, > div > h2) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  main .flex.justify-between:has(h1) div {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  main .flex.justify-between:has(h1) > .flex-1.mx-6 {
+    flex-basis: 100%;
+    margin-inline: 0;
+  }
+
+  main .flex.justify-between:has(h1) :is(.flex.space-x-2, .flex.space-x-3, .flex.space-x-4),
+  main .justify-end > .flex.space-x-3:has(> button + button),
+  main .flex-col > .flex.space-x-3:has(> [role="combobox"]),
+  main :is(.border-t, .bg-card) .flex.gap-2:has(> button + button) {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  main .flex.justify-between:has(h1) :is(.flex.space-x-2, .flex.space-x-3, .flex.space-x-4) > :not([hidden]),
+  main .justify-end > .flex.space-x-3:has(> button + button) > :not([hidden]),
+  main .flex-col > .flex.space-x-3:has(> [role="combobox"]) > :not([hidden]) {
+    margin-inline: 0;
+  }
+
+  /* On deal detail the multi-row toolbar must scroll with the page. */
+  main .sticky:has(> div > .h-16 h1) {
+    position: static;
+  }
+
+  main .flex.justify-between.h-16:has(h1) {
+    height: auto;
+    padding-block: 0.75rem;
+  }
+
+  main .bg-card > .space-y-2 > div {
+    overflow-wrap: anywhere;
+  }
+
+  /* Allow a full amount and both icons in each exhibition metric card. */
+  main .grid-cols-2.lg\:grid-cols-6:has(.space-x-2 > svg.ml-auto) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    overflow-wrap: anywhere;
+  }
+
+  main [role="tablist"] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    height: auto;
+    max-width: 100%;
+  }
+}

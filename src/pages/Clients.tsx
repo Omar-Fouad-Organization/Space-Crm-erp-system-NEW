@@ -1,10 +1,12 @@
+import {useAuth} from '@/contexts/AuthContext';
+import {moneyGroups,totalsLabel} from '@/lib/commercialViews';
 import {useRef} from 'react';
 import {loadPage,relatedToClients} from '@/services/laravelClient';
 import {PageControls} from '@/components/workspace/PageControls';
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
 import {useQuickCreate} from '@/hooks/useQuickCreate';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
-import {api} from '@/crm/api';
+import {api,apiDownload} from '@/crm/api';
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -92,6 +94,7 @@ import ModernDeleteButton from '@/components/ui/ModernDeleteButton';
 
 const Clients = () => {
   const { toast } = useToast();
+  const {can}=useAuth();
   const [page,setPage]=useState(1),[pageInfo,setPageInfo]=useState({total:0,last_page:1});
   const [clients, setClients] = useState<Client[]>([]);
   const [filteredClients, setFilteredClients] = useState<Client[]>([]);
@@ -102,11 +105,11 @@ const Clients = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  useQuickCreate(()=>setShowCreateDialog(true));
+  useQuickCreate(()=>{if(can('clients.create'))setShowCreateDialog(true);});
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showClientDetails, setShowClientDetails] = useState(false);
 
-  // Mock data for enhanced features
+  // Related records and metrics for the current page
   const [clientMetrics, setClientMetrics] = useState<Record<string, ClientMetrics>>({});
   const [clientActivities, setClientActivities] = useState<Record<string, ClientActivity[]>>({});
   const [clientDocuments, setClientDocuments] = useState<Record<string, ClientDocument[]>>({});
@@ -130,7 +133,24 @@ const Clients = () => {
 
       const [deals,tasks,docs]=await apiMetadata().then(meta=>Promise.all(['deals','tasks','documents'].map(r=>meta.resources[r]?relatedToClients(r,data.map(c=>c.id)):Promise.resolve([]))));
       const metrics:any={},activities:any={},documents:any={};
-      for(const client of data){const linked=deals.filter(d=>d.client_id===client.id),won=linked.filter(d=>d.stage==='closed_won');const sum=(rows:any[])=>rows.reduce((n,r)=>n+Number(r.deal_value),0);metrics[client.id]={total_deals:linked.length,active_deals:linked.filter(d=>!['closed_won','closed_lost','cancelled'].includes(d.stage)).length,won_deals:won.length,total_value:sum(linked),won_value:sum(won),avg_deal_size:linked.length?sum(linked)/linked.length:0,conversion_rate:linked.length?won.length/linked.length*100:0,lifetime_value:sum(won),open_tasks:tasks.filter(t=>t.client_id===client.id&&t.status!=='completed').length,overdue_payments:0,last_activity:client.updated_at||client.created_at,engagement_score:0,satisfaction_score:0,growth_trend:'stable'};activities[client.id]=linked.map(d=>({id:d.id,type:'deal',title:d.title,description:d.description||'',timestamp:d.updated_at,status:d.status,user:d.assigned_to_name}));documents[client.id]=docs.filter(d=>d.client_id===client.id).map(d=>({...d,name:d.title,uploaded_at:d.created_at,uploaded_by:d.created_by_name,category:d.document_type,size:(d.attachments||[]).reduce((n:any,a:any)=>n+a.size,0)}));}
+      for(const client of data){
+        const linked=deals.filter(d=>d.client_id===client.id),won=linked.filter(d=>d.stage==='closed_won');
+        const money=(rows:any[],average=false)=>{
+          if(!can('deals.view')||!can('financial.fields.view'))return 'Not available';
+          if(!rows.length)return 'No deals';
+          const groups=moneyGroups(rows);
+          if(average&&groups)for(const code of Object.keys(groups))groups[code]/=rows.filter(r=>r.currency===code).length;
+          return totalsLabel(groups);
+        };
+        metrics[client.id]={total_deals:linked.length,active_deals:linked.filter(d=>!['closed_won','closed_lost','cancelled','canceled'].includes(d.stage)).length,
+          won_deals:won.length,total_value:money(linked),won_value:money(won),avg_deal_size:money(linked,true),
+          conversion_rate:linked.length?Number((won.length/linked.length*100).toFixed(1)):0,lifetime_value:money(won),
+          open_tasks:can('tasks.view')?tasks.filter(t=>t.client_id===client.id&&!['completed','cancelled'].includes(t.status)).length:'Unavailable',
+          overdue_payments:client.overdue_payments??null,last_activity:client.updated_at||client.created_at,
+          engagement_score:client.engagement_score??null,satisfaction_score:client.satisfaction_score??null,growth_trend:client.growth_trend??null};
+        activities[client.id]=linked.map(d=>({id:d.id,type:'deal',title:d.title,description:d.description||'',timestamp:d.updated_at,status:d.status,user:d.assigned_to_name}));
+        documents[client.id]=docs.filter(d=>d.client_id===client.id).map(d=>({...d,name:d.title,uploaded_at:d.created_at,uploaded_by:d.created_by_name,category:d.document_type,size:(d.attachments||[]).reduce((n:any,a:any)=>n+a.size,0)}));
+      }
       if(version!==loadVersion.current)return;
       setClientMetrics(metrics);
       setClientActivities(activities);
@@ -211,6 +231,7 @@ const Clients = () => {
   };
 
   const getEngagementScore = (score: number) => {
+    if(score==null)return {color:'text-gray-500',label:'Not recorded'};
     if (score >= 80) return { color: 'text-green-600', label: 'High' };
     if (score >= 60) return { color: 'text-yellow-600', label: 'Medium' };
     return { color: 'text-red-600', label: 'Low' };
@@ -222,15 +243,6 @@ const Clients = () => {
       case 'down': return <TrendingDown className="h-4 w-4 text-red-600" />;
       default: return <Minus className="h-4 w-4 text-gray-600" />;
     }
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount);
   };
 
   const formatFileSize = (bytes: number) => {
@@ -254,7 +266,7 @@ const Clients = () => {
 
   const renderClientCard = (client: Client) => {
     const metrics = clientMetrics[client.id];
-    const engagement = getEngagementScore(metrics?.engagement_score || 0);
+    const engagement = getEngagementScore(metrics?.engagement_score);
 
     return (
       <Card key={client.id} className="hover:shadow-lg transition-shadow">
@@ -290,7 +302,7 @@ const Clients = () => {
             <div className="flex items-center space-x-2">
 
               {getStatusBadge(client.status || 'Active')}
-              <DropdownMenu>
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm">
                     <MoreHorizontal className="h-4 w-4" />
@@ -397,7 +409,7 @@ const Clients = () => {
                   </div>
 
                   <div className="font-semibold text-gray-900">
-                    {formatCurrency(metrics.total_value)}
+                    {metrics.total_value}
                   </div>
 
                 </div>
@@ -445,7 +457,7 @@ const Clients = () => {
     const metrics = clientMetrics[selectedClient.id];
     const activities = clientActivities[selectedClient.id] || [];
     const documents = clientDocuments[selectedClient.id] || [];
-    const engagement = getEngagementScore(metrics?.engagement_score || 0);
+    const engagement = getEngagementScore(metrics?.engagement_score);
 
     return (
       <Dialog open={showClientDetails} onOpenChange={setShowClientDetails}>
@@ -587,7 +599,7 @@ const Clients = () => {
                         </div>
 
                         <div className="text-2xl font-bold text-gray-900">
-                          {formatCurrency(metrics.total_value)}
+                          {metrics.total_value}
                         </div>
 
                       </CardContent>
@@ -654,12 +666,12 @@ const Clients = () => {
 
                         <div className="flex justify-between items-center">
                           <span className="text-gray-600">Average Deal Size</span>
-                          <span className="font-semibold">{formatCurrency(metrics.avg_deal_size)}</span>
+                          <span className="font-semibold">{metrics.avg_deal_size}</span>
                         </div>
 
                         <div className="flex justify-between items-center">
                           <span className="text-gray-600">Lifetime Value</span>
-                          <span className="font-semibold">{formatCurrency(metrics.lifetime_value)}</span>
+                          <span className="font-semibold">{metrics.lifetime_value}</span>
                         </div>
 
                       </CardContent>
@@ -681,7 +693,7 @@ const Clients = () => {
                         <div className="flex justify-between items-center">
                           <span className="text-gray-600">Overdue Payments</span>
                           <Badge variant={metrics.overdue_payments > 0 ? "destructive" : "outline"}>
-                            {metrics.overdue_payments}
+                            {metrics.overdue_payments??'Not recorded'}
                           </Badge>
                         </div>
 
@@ -690,7 +702,7 @@ const Clients = () => {
                           <div className="flex items-center space-x-1">
 
                             {getTrendIcon(metrics.growth_trend)}
-                            <span className="capitalize">{metrics.growth_trend}</span>
+                            <span className="capitalize">{metrics.growth_trend??'Not recorded'}</span>
                           </div>
 
                         </div>
@@ -699,7 +711,7 @@ const Clients = () => {
                           <span className="text-gray-600">Satisfaction Score</span>
                           <div className="flex items-center space-x-1">
 
-                            {Array.from({ length: 5 }, (_, i) => (
+                            {metrics.satisfaction_score==null?'Not recorded':Array.from({ length: 5 }, (_, i) => (
                               <Star
                                 key={i}
                                 className={`h-4 w-4 ${
@@ -808,9 +820,11 @@ const Clients = () => {
                           <Badge variant={doc.status === 'signed' ? 'default' : 'secondary'}>
                             {doc.status}
                           </Badge>
-                          <Button variant="outline" size="sm">
-                            <Download className="h-4 w-4" />
-                          </Button>
+                          {can('documents.attachments.download')&&(doc.attachments||[]).map(file=>
+                            <Button key={file.id} aria-label={'Download '+file.name} variant="outline" size="sm"
+                              onClick={()=>void apiDownload('attachments/'+file.id,file.name).catch(error=>toast({title:'Download unavailable',description:error.message,variant:'destructive'}))}>
+                              <Download className="h-4 w-4" />
+                            </Button>)}
                         </div>
 
                       </div>
@@ -1042,7 +1056,7 @@ const Clients = () => {
               <TableBody>
                 {filteredClients.map((client) => {
                   const metrics = clientMetrics[client.id];
-                  const engagement = getEngagementScore(metrics?.engagement_score || 0);
+                  const engagement = getEngagementScore(metrics?.engagement_score);
 
                   return (
                     <TableRow key={client.id}>
@@ -1098,7 +1112,7 @@ const Clients = () => {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="sm">
                               <MoreHorizontal className="h-4 w-4" />

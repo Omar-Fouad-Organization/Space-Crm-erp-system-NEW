@@ -1,3 +1,4 @@
+import {useAuth} from '@/contexts/AuthContext';
 import {ActivityTimeline} from './WorkflowWorkspace';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api, money} from '@/crm/api';
@@ -123,14 +124,12 @@ const DEAL_STATUSES = [
   { value: 'lead_created', label: 'Lead Created', color: 'bg-gray-100 text-gray-800' },
   { value: 'talking', label: 'Talking', color: 'bg-blue-100 text-blue-800' },
   { value: 'meeting_scheduled', label: 'Meeting Scheduled', color: 'bg-purple-100 text-purple-800' },
-  { value: 'strategy', label: 'Strategy', color: 'bg-indigo-100 text-indigo-800' },
-  { value: 'proposal', label: 'Proposal', color: 'bg-yellow-100 text-yellow-800' },
+  { value: 'strategy_proposal', label: 'Proposal', color: 'bg-yellow-100 text-yellow-800' },
   { value: 'objection_handling', label: 'Objection Handling', color: 'bg-orange-100 text-orange-800' },
   { value: 'terms_finalized', label: 'Terms Finalized', color: 'bg-green-100 text-green-800' },
   { value: 'closed_won', label: 'Closed - Won', color: 'bg-green-500 text-white' },
   { value: 'closed_lost', label: 'Closed - Lost', color: 'bg-red-500 text-white' },
-  { value: 'deal_failed', label: 'Deal Failed', color: 'bg-red-100 text-red-800' },
-  { value: 'deal_canceled', label: 'Deal Canceled', color: 'bg-gray-500 text-white' }
+  { value: 'canceled', label: 'Deal Canceled', color: 'bg-gray-500 text-white' }
 ];
 
 const DEAL_TYPES = [
@@ -152,7 +151,11 @@ const DealDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const { userId, userName } = useUserTracking();
+  const { userId, userName, userEmail } = useUserTracking();
+  const {can}=useAuth();
+  const [tickets,setTickets]=useState<any[]>([]);
+  const noteInput=useRef<HTMLTextAreaElement>(null);
+  const [dealNotes,setDealNotes]=useState<any[]>([]);
 
   const loadVersion = useRef(0);
   const [deal, setDeal] = useState<Deal | null>(null);
@@ -204,7 +207,12 @@ const DealDetailPage: React.FC = () => {
 
       if (version !== loadVersion.current) return;
       if (dealError) throw dealError;
-      setDeal(dealData);
+      if(!dealData)throw new Error('Deal not found.');
+      const status=dealData.source_stage==='lead_created'?'lead_created':dealData.stage;
+      setDeal({...dealData,status});
+      setActivities(dealData.activities||[]);
+      setDealNotes(dealData.deal_notes||[]);
+      setNewNote('');setTasks([]);setTickets([]);
       const details = await api<{relations:Record<string, unknown>}>('records/deals/'+dealData.id);
       const related = dealRelations(dealData.id, details.relations);
       if (dealData.booth_id) {
@@ -217,14 +225,14 @@ const DealDetailPage: React.FC = () => {
       // Set edit form data
       setEditForm({
         title: dealData.title,
-        status: dealData.status,
+        status,
         priority: dealData.priority,
         probability: dealData.probability,
         notes: dealData.notes || ''
       });
 
       // Load client
-      if (dealData.client_id) {
+      if (dealData.client_id && can('clients.view')) {
         const { data: clientData, error: clientError } = await supabase
           .from('clients_2026_01_10_12_00')
           .select('*')
@@ -236,7 +244,7 @@ const DealDetailPage: React.FC = () => {
       }
 
       // Load exhibition
-      if (dealData.exhibition_id) {
+      if (dealData.exhibition_id && can('exhibitions.view')) {
         const { data: exhibitionData, error: exhibitionError } = await supabase
           .from('exhibitions_2026_01_10_12_00')
           .select('*')
@@ -247,11 +255,10 @@ const DealDetailPage: React.FC = () => {
         if (!exhibitionError) setExhibition(exhibitionData);
       }
 
-      // Load activities (notes and system activities)
-      loadActivities();
-
-      // Load tasks
-      loadTasks();
+      const [taskRows,ticketRows]=await Promise.all(['tasks','tickets'].map(name=>can(name+'.view')?apiAll(name):Promise.resolve([])));
+      if(version!==loadVersion.current)return;
+      setTasks(taskRows.filter(t=>t.deal_id===id) as Task[]);
+      setTickets(ticketRows.filter(t=>t.deal_id===id));
 
     } catch (error: any) {
       console.error('Error loading deal:', error);
@@ -265,40 +272,27 @@ const DealDetailPage: React.FC = () => {
     }
   };
 
-  const loadActivities = async()=>{const row=(await apiAll('deals')).find(d=>d.id===id);setActivities(row?.activities||[]);};
-
-  const loadTasks = async()=>{setTasks((await apiAll('tasks')).filter(t=>t.deal_id===id) as any);};
-
   const handleStatusChange = async (newStatus: string) => {
     if (!deal) return;
 
     try {
       setUpdating(true);
 
-      const { error } = await supabase
-        .from('deals_2026_01_10_12_00')
-        .update({
-          status: newStatus,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', deal.id);
-
-      if (error) throw error;
-
-      setDeal(prev => prev ? { ...prev, status: newStatus } : null);
-
+      if(!userId)throw new Error('Sign in again before updating this deal.');
       // Add activity log
       const newActivity: Activity = {
         id: Date.now().toString(),
         deal_id: deal.id,
         type: 'status_change',
         description: `Deal status changed to "${DEAL_STATUSES.find(s => s.value === newStatus)?.label}"`,
-        created_by: userId || 'demo-user',
-        created_by_name: userName || 'Demo User',
+        created_by: userId,
+        created_by_name: userName || userEmail || userId,
         created_at: new Date().toISOString()
       };
 
-      await apiSave('deals',{activities:[newActivity,...activities]},deal.id);
+      await apiSave('deals',{status:newStatus,activities:[newActivity,...activities]},deal.id);
+      setDeal(prev=>prev?{...prev,status:newStatus}:null);
+      setEditForm(prev=>({...prev,status:newStatus}));
       setActivities(prev => [newActivity, ...prev]);
 
       toast({
@@ -372,17 +366,12 @@ const DealDetailPage: React.FC = () => {
     try {
       setAddingNote(true);
 
-      const newActivity: Activity = {
-        id: Date.now().toString(),
-        deal_id: deal.id,
-        type: 'note',
-        description: newNote.trim(),
-        created_by: userId || 'demo-user',
-        created_by_name: userName || 'Demo User',
-        created_at: new Date().toISOString()
-      };
-
-      setActivities(prev => [newActivity, ...prev]);
+      if(!userId)throw new Error('Sign in again before adding a note.');
+      const note={id:crypto.randomUUID(),content:newNote.trim(),author:userName||userEmail||userId,timestamp:new Date().toISOString(),type:'note'};
+      const version=loadVersion.current;
+      const saved=await apiSave('deals',{deal_notes:[note,...dealNotes]},deal.id);
+      if(version!==loadVersion.current)return;
+      setDealNotes(saved.deal_notes);
       setNewNote('');
 
       toast({
@@ -454,7 +443,7 @@ const DealDetailPage: React.FC = () => {
                 <div>
                   <h1 className="text-xl font-semibold text-[#1C2434]">{deal.title}</h1>
                   <div className="flex items-center space-x-4 mt-1">
-                    <Select value={deal.status} onValueChange={handleStatusChange}>
+                    <Select disabled={updating||!can('deals.edit')} value={deal.status} onValueChange={handleStatusChange}>
                       <SelectTrigger className="w-48 h-8">
                         <SelectValue />
                       </SelectTrigger>
@@ -491,17 +480,17 @@ const DealDetailPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setIsEditing(!isEditing)}
+                disabled={!can('deals.edit')} onClick={() => setIsEditing(!isEditing)}
                 className="border-[#E4E7EC] text-[#1C2434]"
               >
                 <Edit className="h-4 w-4 mr-2" />
                 Edit Deal
               </Button>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" disabled={!can('deals.edit')} onClick={()=>noteInput.current?.focus()}>
                 <Plus className="h-4 w-4 mr-2" />
                 Add Note
               </Button>
-              <Button variant="outline" size="sm" onClick={() => navigate('/tasks?create=1')}>
+              <Button variant="outline" size="sm" onClick={() => navigate('/tasks?create=1&deal='+deal.id+'&client='+deal.client_id)}>
                 <CheckSquare className="h-4 w-4 mr-2" />
                 Create Task
               </Button>
@@ -752,7 +741,7 @@ const DealDetailPage: React.FC = () => {
                 <TabsContent value="tasks" className="mt-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-lg font-semibold">Tasks</h3>
-                    <Button size="sm" onClick={() => navigate('/tasks?create=1')}>
+                    <Button size="sm" onClick={() => navigate('/tasks?create=1&deal='+deal.id+'&client='+deal.client_id)}>
                       <Plus className="h-4 w-4 mr-2" />
                       Add Task
                     </Button>
@@ -817,14 +806,14 @@ const DealDetailPage: React.FC = () => {
                 <TabsContent value="tickets" className="mt-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-lg font-semibold">Support Tickets</h3>
-                    <Button size="sm" onClick={() => navigate('/tickets')}>
+                    <Button size="sm" onClick={() => navigate('/tickets?create=1&deal='+deal.id+'&client='+deal.client_id)}>
                       <Plus className="h-4 w-4 mr-2" />
                       Create Ticket
                     </Button>
                   </div>
                   <div className="text-center py-8 text-gray-500">
                     <MessageSquare className="h-12 w-12 mx-auto mb-4 text-gray-300" />
-                    <p>No support tickets linked to this deal yet.</p>
+                    {!can('tickets.view')?<p>Ticket access unavailable.</p>:tickets.length?tickets.map(t=><p key={t.id}>{t.title} · {t.status}</p>):<p>No support tickets linked to this deal yet.</p>}
                   </div>
                 </TabsContent>
               </Tabs>
@@ -881,13 +870,14 @@ const DealDetailPage: React.FC = () => {
               <CardContent>
                 <div className="space-y-3">
                   <Textarea
+                    ref={noteInput} disabled={!can('deals.edit')}
                     placeholder="Add a note about this deal..."
                     value={newNote}
                     onChange={(e) => setNewNote(e.target.value)}
                     rows={3}
                     className="border-[#E4E7EC] focus:border-[#2BB0E6]"
                   />
-                  <Button onClick={handleAddNote} disabled={addingNote} className="w-full">
+                  <Button onClick={handleAddNote} disabled={addingNote||!can('deals.edit')||!newNote.trim()} className="w-full">
                     {addingNote ? (
                       <>
                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -911,7 +901,8 @@ const DealDetailPage: React.FC = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {activities.map((activity, index) => (
+                  {[...activities,...dealNotes.map(n=>({id:n.id,description:n.content,created_at:n.timestamp,created_by_name:n.author}))]
+                    .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map((activity, index) => (
                     <div key={activity.id} className="flex items-start space-x-3">
                       <div className="flex-shrink-0 w-2 h-2 bg-blue-600 rounded-full mt-2">
                         {index < activities.length - 1 && (

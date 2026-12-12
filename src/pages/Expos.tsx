@@ -1,3 +1,8 @@
+import {exhibitionProjection,moneyGroups,totalsLabel,type MoneyGroups} from '@/lib/commercialViews';
+import {openWebLink} from '@/lib/recordActions';
+import {all as loadRecords,metadata} from '@/services/laravelClient';
+import {useSearchParams} from 'react-router-dom';
+import {exportCsv} from '@/crm/api';
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
 import {useAuth} from '@/contexts/AuthContext';
 import {authorizeExport} from '@/crm/api';
@@ -107,7 +112,8 @@ interface Expo {
   totalExhibitors?: number;
   paidExhibitors?: number;
   totalSponsors?: number;
-  totalRevenue?: number;
+  totalRevenue?: MoneyGroups;
+  currency?: string;
   occupancyRate?: number;
   created_at: string;
   updated_at: string;
@@ -120,12 +126,14 @@ interface ExpoStats {
   completed: number;
   registration: number;
   cancelled: number;
-  totalRevenue: number;
+  totalRevenue: MoneyGroups;
   totalVisitors: number;
 }
 
 const Expos = () => {
   const {can} = useAuth();
+  const [params,setParams]=useSearchParams();
+  const [wonRevenue,setWonRevenue]=useState<MoneyGroups>(null);
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
@@ -140,6 +148,15 @@ const Expos = () => {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [expoToDelete, setExpoToDelete] = useState<Expo | null>(null);
   const [activeTab, setActiveTab] = useState('all');
+
+  useEffect(()=>{
+    const id=params.get('edit');
+    if(loading||!id||!can('exhibitions.edit'))return;
+    const expo=expos.find(e=>e.id===id);
+    if(expo)handleEditExpo(expo);
+    else toast({title:'Exhibition unavailable',variant:'destructive'});
+    setParams(previous=>{previous.delete('edit');return previous;},{replace:true});
+  },[loading,params]);
 
   // Form states for create/edit
   const [formData, setFormData] = useState({
@@ -195,28 +212,18 @@ const Expos = () => {
         throw error;
       }
 
-      // Get booth counts for each exhibition
-      const exhibitionsWithBoothCounts = await Promise.all(
-        (exhibitions || []).map(async (exhibition) => {
-          try {
-            // Count booths assigned to this exhibition
-            const { count: boothCount, error: boothError } = await supabase
-              .from('booths_2026_01_10_12_00')
-              .select('*', { count: 'exact', head: true })
-              .eq('exhibition_id', exhibition.id);
-
-            if (boothError) {
-              console.warn('Error counting booths for exhibition:', exhibition.id, boothError);
-              return { ...exhibition, actual_booth_count: 0 };
-            }
-
-            return { ...exhibition, actual_booth_count: boothCount || 0 };
-          } catch (error) {
-            console.warn('Error processing booth count for exhibition:', exhibition.id, error);
-            return { ...exhibition, actual_booth_count: 0 };
-          }
-        })
-      );
+      const meta=await metadata();
+      const [booths,deals]=await Promise.all(['booths','deals'].map(name=>meta.resources[name]?loadRecords(name):Promise.resolve([])));
+      const hasFinancialAccess=!!meta.resources.deals&&can('financial.fields.view');
+      setWonRevenue(hasFinancialAccess?moneyGroups(deals.filter(d=>d.stage==='closed_won'&&exhibitions.some(e=>e.id===d.exhibition_id))):null);
+      const exhibitionsWithBoothCounts=exhibitions.map(e=>{
+        const facts=exhibitionProjection(e,booths,deals);
+        return {...e,actual_booth_count:meta.resources.booths?facts.totalBooths:null,
+          total_exhibitors:meta.resources.deals?facts.exhibitors:null,
+          total_sponsors:meta.resources.deals?facts.sponsors:null,
+          total_revenue:hasFinancialAccess?facts.totalRevenue:null,
+          occupancy_rate:meta.resources.booths?facts.occupancyRate:null};
+      });
 
       // Transform database data to match Expo interface with actual booth counts
       const transformedExpos: Expo[] = exhibitionsWithBoothCounts.map(exhibition => ({
@@ -240,10 +247,10 @@ const Expos = () => {
         organizer_name: exhibition.organizer_name,
         website_url: exhibition.website_url,
         tags: exhibition.tags || [],
-        totalExhibitors: exhibition.total_exhibitors || 0,
+        totalExhibitors: exhibition.total_exhibitors,
         paidExhibitors: exhibition.paid_exhibitors || 0,
-        totalSponsors: exhibition.total_sponsors || 0,
-        totalRevenue: exhibition.total_revenue || 0,
+        totalSponsors: exhibition.total_sponsors,
+        totalRevenue: exhibition.total_revenue, currency: exhibition.currency,
         occupancyRate: exhibition.occupancy_rate || 0,
         created_at: exhibition.created_at,
         updated_at: exhibition.updated_at
@@ -268,7 +275,6 @@ const Expos = () => {
     try {
       // Prepare data for database insertion
       const exhibitionData = {
-        expo_number: `EXPO-2026-${String(expos.length + 1).padStart(3, '0')}`,
         name: formData.name,
         description: formData.description,
         theme: formData.theme,
@@ -336,7 +342,7 @@ const Expos = () => {
         updated_at: newExhibition.updated_at
       };
 
-      setExpos(prev => [newExpo, ...prev]);
+      await loadExpos();
       setShowCreateDialog(false);
       resetForm();
 
@@ -422,9 +428,7 @@ const Expos = () => {
         updated_at: updatedExhibition.updated_at
       };
 
-      setExpos(prev => prev.map(expo =>
-        expo.id === editingExpo.id ? updatedExpo : expo
-      ));
+      await loadExpos();
 
       setShowEditDialog(false);
       setEditingExpo(null);
@@ -561,48 +565,7 @@ const Expos = () => {
     });
   };
 
-  const exportExpos = async () => {
-    try {
-      await authorizeExport('exhibitions',filteredExpos.map(row=>row.id));
-      const csvContent = [
-        ['Expo Number', 'Name', 'Status', 'Start Date', 'End Date', 'City', 'Country', 'Expected Visitors', 'Budget', 'Priority', 'Manager'].join(','),
-        ...filteredExpos.map(expo => [
-          expo.expo_number || '',
-          `"${expo.name || ''}"`,
-          expo.status || '',
-          expo.start_date || '',
-          expo.end_date || '',
-          expo.city || '',
-          expo.country || '',
-          expo.expected_visitors || '',
-          expo.budget || '',
-          expo.priority || '',
-          `"${expo.manager_name || ''}"`
-        ].join(','))
-      ].join('\n');
-
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `exhibitions_${new Date().toISOString().split('T')[0]}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      toast({
-        title: "Export Successful",
-        description: "Exhibitions data has been exported to CSV",
-      });
-    } catch (error) {
-      toast({
-        title: "Export Failed",
-        description: "Failed to export exhibitions data",
-        variant: "destructive",
-      });
-    }
-  };
+  const exportExpos = () => exportCsv('exhibitions',filteredExpos,['expo_number','name','status','start_date','end_date','city','country','expected_visitors','budget','currency','priority','manager_name']);
 
   // Filter expos based on search and filters
   const filteredExpos = expos.filter(expo => {
@@ -636,7 +599,7 @@ const Expos = () => {
     completed: expos.filter(e => e.status === 'Completed').length,
     registration: expos.filter(e => e.status === 'Registration Open').length,
     cancelled: expos.filter(e => e.status === 'Cancelled').length,
-    totalRevenue: expos.reduce((sum, expo) => sum + (expo.totalRevenue || 0), 0),
+    totalRevenue: wonRevenue,
     totalVisitors: expos.reduce((sum, expo) => sum + (expo.expected_visitors || 0), 0)
   };
 
@@ -676,14 +639,7 @@ const Expos = () => {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount || 0);
-  };
+  const formatCurrency = (totals?: MoneyGroups) => totalsLabel(totals??null);
 
   const formatDate = (dateString: string) => {
     if (!dateString) return 'Not set';
@@ -970,9 +926,7 @@ const Expos = () => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all-years">All Years</SelectItem>
-                      <SelectItem value="2024">2024</SelectItem>
-                      <SelectItem value="2025">2025</SelectItem>
-                      <SelectItem value="2026">2026</SelectItem>
+                      {[...new Set(expos.map(e=>e.start_date?.slice(0,4)).filter(Boolean))].sort().reverse().map(year=><SelectItem key={year} value={year}>{year}</SelectItem>)}
                     </SelectContent>
                   </Select>
 
@@ -1040,7 +994,7 @@ const Expos = () => {
                         </div>
 
                         <div className="flex items-center space-x-2">
-                          <DropdownMenu>
+                          <DropdownMenu modal={false}>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="sm">
                                 <MoreHorizontal className="h-4 w-4" />
@@ -1082,7 +1036,7 @@ const Expos = () => {
 
                               {/* Standard Actions */}
                               {expo.website_url && (
-                                <DropdownMenuItem onClick={() => window.open(expo.website_url, '_blank')}>
+                                <DropdownMenuItem onClick={() => openWebLink(expo.website_url)}>
                                   <ExternalLink className="h-4 w-4 mr-2" />
                                   View Website
                                 </DropdownMenuItem>
@@ -1212,7 +1166,7 @@ const Expos = () => {
                           <Users className="h-4 w-4 text-muted-foreground" />
                           <div>
                             <div className="font-medium">Exhibitors</div>
-                            <div className="text-muted-foreground">{expo.totalExhibitors || 0}</div>
+                            <div className="text-muted-foreground">{expo.totalExhibitors ?? 'Not available'}</div>
                           </div>
                         </div>
 
@@ -1220,7 +1174,7 @@ const Expos = () => {
                           <Building2 className="h-4 w-4 text-muted-foreground" />
                           <div>
                             <div className="font-medium">Booths</div>
-                            <div className="text-muted-foreground">{expo.booth_count || 0}</div>
+                            <div className="text-muted-foreground">{expo.booth_count ?? 'Not available'}</div>
                           </div>
                         </div>
 
@@ -1236,7 +1190,7 @@ const Expos = () => {
                           <DollarSign className="h-4 w-4 text-muted-foreground" />
                           <div>
                             <div className="font-medium">Revenue</div>
-                            <div className="text-muted-foreground">{formatCurrency(expo.totalRevenue || 0)}</div>
+                            <div className="text-muted-foreground">{formatCurrency(expo.totalRevenue)}</div>
                           </div>
                         </div>
 
@@ -1508,7 +1462,7 @@ const Expos = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="budget">Budget (USD)</Label>
+                  <Label htmlFor="budget">Budget (EGP)</Label>
                   <Input
                     id="budget"
                     type="number"
@@ -1764,7 +1718,7 @@ const Expos = () => {
                         </div>
                         <div className="flex items-center space-x-2">
                           <Users className="h-3 w-3" />
-                          <span>{expoToDelete.totalExhibitors || 0} exhibitors, {expoToDelete.totalSponsors || 0} sponsors</span>
+                          <span>{expoToDelete.totalExhibitors ?? 'Unavailable'} exhibitors, {expoToDelete.totalSponsors ?? 'Unavailable'} sponsors</span>
                         </div>
                       </div>
                     </div>

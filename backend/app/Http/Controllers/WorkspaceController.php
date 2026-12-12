@@ -1,6 +1,6 @@
 <?php
 namespace App\Http\Controllers;
-use App\Services\{CrmService, WorkflowService, RecordAccess};
+use App\Services\{AccountingDebitNotes, CrmService, ReportedCashReturns, WorkflowService, RecordAccess};
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +22,7 @@ class WorkspaceController extends Controller
                 Rule::in(["EGP", "USD", "EUR", "SAR", "AED"]),
             ],
         ]);
-        $currency = $v["currency"] ?? DB::table("settings")->value("currency");
+        $currency = $v["currency"] ?? DB::table("settings")->orderBy('id')->value("currency") ?? 'EGP';
         $from = now()
             ->startOfDay()
             ->subDays(($v["days"] ?? 30) - 1);
@@ -43,13 +43,9 @@ class WorkspaceController extends Controller
                 $through->toDateString(),
             ])
             ->get();
-        $gross = $this->crm->cents($receipts->sum("amount"));
-        $adjustments = DB::table("workflow_requests")
-            ->whereIn("deal_id", $ids)
-            ->where("status", "approved")
-            ->whereBetween("reviewed_at", [$from, $through])
-            ->whereIn("kind", ["refund", "receipt_reversal"])
-            ->sum("amount");
+        $gross = $receipts->sum(fn ($receipt) => $this->crm->cents($receipt->amount));
+        $returns = app(ReportedCashReturns::class);
+        $adjustments = $returns->forDeals($ids, $from->toDateString(), $through->toDateString())->sum('minor');
         $won = $deals
             ->where("status", "closed_won")
             ->filter(
@@ -58,13 +54,14 @@ class WorkspaceController extends Controller
             );
         $balance = 0;
         $overdue = 0;
+        $allCash = 0;
+        $allObligation = 0;
         foreach ($deals->where("status", "closed_won") as $d) {
-            $left = max(
-                0,
-                $this->crm->cents($d->amount) -
-                    $this->work->credit($d->id) -
-                    $this->work->received($d->id),
-            );
+            $obligation = app(AccountingDebitNotes::class)->gross($d->id) - $this->work->credit($d->id);
+            $received = $this->work->received($d->id);
+            $allCash += $received;
+            $allObligation += $obligation;
+            $left = max(0, $obligation - $received);
             $balance += $left;
             $late = 0;
             foreach ($schedules->where("deal_id", $d->id) as $s) {
@@ -84,13 +81,8 @@ class WorkspaceController extends Controller
         $commissionAccounts = app(\App\Services\CommissionLedger::class)->enabled()
             ? app(\App\Services\CommissionAccess::class)->accounts($r->user())->whereIn('deal_id', $ids)->get() : collect();
         $commission = $commission->whereNotIn('id', $commissionAccounts->pluck('commission_id'));
-        $pending =
-            $this->crm->cents(
-                $commission->where("status", "pending")->sum("amount"),
-            ) +
-            $this->crm->cents(
-                $commission->where("status", "approved")->sum("amount"),
-            );
+        $pending = $commission->whereIn('status', ['pending', 'approved'])
+            ->sum(fn ($row) => $this->crm->cents($row->amount));
         $paid = 0;
         foreach ($commission->where("status", "paid") as $c) {
             $paid +=
@@ -114,27 +106,13 @@ class WorkspaceController extends Controller
                 ])
                 ->sum("amount"),
         );
-        $previousCorrections = $this->crm->cents(
-            DB::table("workflow_requests")
-                ->whereIn("deal_id", $ids)
-                ->where("status", "approved")
-                ->whereIn("kind", ["refund", "receipt_reversal"])
-                ->whereBetween("reviewed_at", [$previousFrom, $from])
-                ->sum("amount"),
-        );
+        $previousCorrections = $returns->forDeals($ids, $previousFrom->toDateString(), $previousTo)->sum('minor');
         $previousNet = $previousGross - $previousCorrections;
-        $net = $gross - $this->crm->cents($adjustments);
+        $net = $gross - $adjustments;
         $growth =
             $previousNet > 0
                 ? round((($net - $previousNet) / $previousNet) * 100, 2)
                 : null;
-        $allCash = 0;
-        $allObligation = 0;
-        foreach ($deals->where("status", "closed_won") as $d) {
-            $allCash += $this->work->received($d->id);
-            $allObligation +=
-                $this->crm->cents($d->amount) - $this->work->credit($d->id);
-        }
         $delayTotal = 0;
         $delayCount = 0;
         foreach ($receipts as $receipt) {
@@ -171,15 +149,11 @@ class WorkspaceController extends Controller
             "from" => $from->toDateString(),
             "through" => $through->toDateString(),
             "metrics" => [
-                "total_revenue" => $won->sum("amount"),
-                "monthly_revenue" => $this->crm->decimal(
-                    $gross - $this->crm->cents($adjustments),
-                ),
-                "payments_collected" => $this->crm->decimal(
-                    $gross - $this->crm->cents($adjustments),
-                ),
+                "total_revenue" => $this->crm->decimal($won->sum(fn ($deal) => $this->crm->cents($deal->amount))),
+                "monthly_revenue" => $this->crm->decimal($net),
+                "payments_collected" => $this->crm->decimal($net),
                 "gross_receipts" => $this->crm->decimal($gross),
-                "corrections" => $adjustments,
+                "corrections" => $this->crm->decimal($adjustments),
                 "invoiced" => $periodInvoiced,
                 "payments_pending" => $this->crm->decimal($balance),
                 "payments_overdue" => $this->crm->decimal($overdue),
@@ -195,7 +169,7 @@ class WorkspaceController extends Controller
                 "revenue_growth" => $growth,
             ],
             "basis" =>
-                "Period sales use the won transition date; cash uses receipt date and approved correction date. Balances and commission totals are current, not period movements.",
+                "Period sales use the won transition date. Cash uses receipt dates, approved CRM correction dates and execution dates for posted refunds or chargebacks. Balances and commission totals are current.",
         ];
     }
     public function search(Request $r)
@@ -261,21 +235,14 @@ class WorkspaceController extends Controller
                 "name" => $p->name,
             ];
         }
-        foreach (
-            DB::table("workflow_requests")
-                ->whereIn("deal_id", $ids)
-                ->where("status", "approved")
-                ->whereIn("kind", ["refund", "receipt_reversal"])
-                ->get()
-            as $w
-        ) {
+        foreach (app(ReportedCashReturns::class)->forDeals($ids) as $returned) {
             $rows[] = [
-                "id" => "correction-" . $w->id,
-                "deal_id" => (string) $w->deal_id,
-                "currency" => $deals[$w->deal_id]->currency,
-                "amount" => $this->crm->decimal(-$this->crm->cents($w->amount)),
-                "paid_date" => substr($w->reviewed_at, 0, 10),
-                "name" => $w->kind . " #" . $w->id,
+                "id" => $returned['id'],
+                "deal_id" => (string) $returned['deal_id'],
+                "currency" => $deals[$returned['deal_id']]->currency,
+                "amount" => $this->crm->decimal(-$returned['minor']),
+                "paid_date" => $returned['paid_date'],
+                "name" => $returned['name'],
             ];
         }
         return ["data" => $rows];
@@ -626,7 +593,7 @@ class WorkspaceController extends Controller
                 foreach ($deals->where("currency", $currency) as $d) {
                     if ($d->status === "closed_won") {
                         $sales +=
-                            $this->crm->cents($d->amount) -
+                            app(AccountingDebitNotes::class)->gross($d->id) -
                             $this->work->credit($d->id);
                     }
                     $cash += $this->work->received($d->id);
@@ -648,9 +615,7 @@ class WorkspaceController extends Controller
                             );
                     }
                 }
-                $cost = $this->crm->cents(
-                    $expenses->where("currency", $currency)->sum("amount"),
-                );
+                $cost = $expenses->where("currency", $currency)->sum(fn ($expense) => $this->crm->cents($expense->amount));
                 $rows[] = [
                     "id" => $expo->id . "-" . $currency,
                     "exhibition_id" => $expo->id,

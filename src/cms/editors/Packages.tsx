@@ -49,7 +49,10 @@ const AdminPackages = () => {
         variant: "destructive",
       });
     } else {
-      setPackages(data || []);
+      setPackages((data || []).map((pkg: Package) => ({
+        ...pkg,
+        features: Array.isArray(pkg.features) ? pkg.features.filter(feature => typeof feature === 'string') : [],
+      })));
     }
     setLoading(false);
   };

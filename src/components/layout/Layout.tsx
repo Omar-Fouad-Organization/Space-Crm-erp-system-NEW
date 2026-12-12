@@ -3,6 +3,7 @@ import {toast} from '@/hooks/use-toast';
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Menu,
   Search,
   Bell,
   Settings,
@@ -27,8 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Sidebar } from './Sidebar';
 import { UserMenu } from '@/components/auth/UserMenu';
-import { useSystemSettings } from '@/contexts/SystemSettingsContext';
-import DevelopmentBanner from '@/components/DevelopmentBanner';
+import {useAuth} from '@/contexts/AuthContext';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -41,7 +41,9 @@ export function Layout({ children }: LayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(()=>setSidebarOpen(false),[location.pathname,location.search]);
-  const { companyName, isMaintenanceMode } = useSystemSettings();
+  const {can} = useAuth();
+  const shortcuts = [['clients','Client'],['deals','Deal'],['booths','Booth'],['tasks','Task']]
+    .filter(([resource])=>can(resource+'.view') && can(resource+'.create'));
 
   useEffect(()=>{let active=true;const load=async()=>{try{const r=await api<{data:any[]}>('notifications');if(!active)return;setNotifications(r.data.map(n=>({...n,id:String(n.id),title:n.name,message:n.resource?String(n.resource).replaceAll('_',' '):'',priority:'Normal',status:n.read_at?'Read':'Unread',related_entity:({clients:'client',deals:'deal'} as Record<string,string>)[n.resource],entity_id:n.record_id})));setUnreadCount(r.data.filter(n=>!n.read_at).length);}catch(error){console.error('Notifications unavailable',error);}};void load();const updated=()=>void load();window.addEventListener('crm-record-saved',updated);window.addEventListener('crm-notifications-changed',updated);const timer=setInterval(updated,30000);return()=>{active=false;clearInterval(timer);window.removeEventListener('crm-record-saved',updated);window.removeEventListener('crm-notifications-changed',updated);};},[]);
   const markAsRead=async(id:string)=>{try{await api('notifications/'+id,'PATCH');setNotifications(rows=>rows.map(n=>n.id===id?{...n,status:'Read'}:n));setUnreadCount(count=>Math.max(0,count-(notifications.find(n=>n.id===id)?.status==='Unread'?1:0)));window.dispatchEvent(new Event('crm-notifications-changed'));}catch(error){toast({title:'Notification not updated',description:(error as Error).message,variant:'destructive'});}};
@@ -97,7 +99,7 @@ export function Layout({ children }: LayoutProps) {
       <div className="lg:pl-72">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-slate-200/60 shadow-sm">
-          <div className="flex items-center justify-between px-6 py-4">
+          <div className="flex items-center justify-between px-2 sm:px-6 py-4">
             <div className="flex items-center space-x-4">
               {/* Mobile menu button */}
               <Button
@@ -107,11 +109,11 @@ export function Layout({ children }: LayoutProps) {
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="lg:hidden p-2 hover:bg-slate-100 transition-colors"
               >
-                <Search className="h-5 w-5 text-slate-600" />
+                <Menu className="h-5 w-5 text-slate-600" />
               </Button>
 
               {/* Search Bar */}
-              <div className="relative hidden md:block">
+              <div className="relative hidden xl:block">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <input
                   className="pl-10 pr-4 py-2.5 w-80 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 text-sm placeholder-slate-400"
@@ -123,33 +125,25 @@ export function Layout({ children }: LayoutProps) {
             </div>
 
             {/* Right side actions */}
-            <div className="flex items-center space-x-2">
-              {/* Quick Create */}
+            <div className="flex items-center space-x-0 sm:space-x-2">
+              <Button aria-label="Search workspace" variant="ghost" size="sm" className="xl:hidden p-2" onClick={()=>navigate('/search')}><Search className="h-4 w-4"/></Button>
+              {shortcuts.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
-                    size="sm"
-                    className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white shadow-sm border-0 px-4 py-2 rounded-lg transition-all duration-200"
+                    size="sm" aria-label="Quick Create"
+                    className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white shadow-sm border-0 px-2 sm:px-4 py-2 rounded-lg transition-all duration-200"
                   >
-                    <Plus className="h-4 w-4 mr-2" />
+                    <Plus className="h-4 w-4 sm:mr-2" />
                     <span className="hidden sm:inline">Quick Create</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={() => navigate('/clients?create=1')}>
-                    New Client
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate('/deals?create=1')}>
-                    New Deal
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate('/booths?create=1')}>
-                    New Booth
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate('/tasks?create=1')}>
-                    New Task
-                  </DropdownMenuItem>
+                  {shortcuts.map(([resource,name])=><DropdownMenuItem key={resource} onClick={()=>navigate('/'+resource+'?create=1')}>
+                    New {name}
+                  </DropdownMenuItem>)}
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>)}
 
               {/* Action buttons */}
               <Button
@@ -307,7 +301,7 @@ export function Layout({ children }: LayoutProps) {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Button
+              {can('system.settings') && <Button
                 variant="ghost"
                 size="sm"
                 className="p-2 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors"
@@ -315,7 +309,7 @@ export function Layout({ children }: LayoutProps) {
                 aria-label="System settings"
               >
                 <Settings className="h-4 w-4" />
-              </Button>
+              </Button>}
 
               {/* User Menu */}
               <div className="flex items-center ml-2">
@@ -327,10 +321,9 @@ export function Layout({ children }: LayoutProps) {
 
         {/* Page Content */}
         <main className="flex-1">
-          <div className="max-w-7xl mx-auto px-6 py-8">
-            <DevelopmentBanner />
+          <div className="max-w-7xl mx-auto px-2 py-4 sm:px-6 sm:py-8">
             <div className="bg-white rounded-xl shadow-sm border border-slate-200/60 overflow-hidden">
-              <div className="p-6">
+              <div className="overflow-x-auto p-3 sm:p-6">
                 {children}
               </div>
             </div>

@@ -1,3 +1,4 @@
+import {countries} from '@/lib/clientCountries';
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -66,7 +67,6 @@ export const EditClientDialog: React.FC<EditClientDialogProps> = ({
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('basic');
-  const [countries, setCountries] = useState<{id: string, name: string, code: string}[]>([]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -88,28 +88,9 @@ export const EditClientDialog: React.FC<EditClientDialogProps> = ({
 
   useEffect(() => {
     if (isOpen && client) {
-      loadData();
       populateForm();
     }
   }, [isOpen, client]);
-
-  const loadData = async () => {
-    try {
-      // Load countries (mock data for now)
-      setCountries([
-        { id: 'us', name: 'United States', code: 'US' },
-        { id: 'ca', name: 'Canada', code: 'CA' },
-        { id: 'uk', name: 'United Kingdom', code: 'UK' },
-        { id: 'de', name: 'Germany', code: 'DE' },
-        { id: 'fr', name: 'France', code: 'FR' },
-        { id: 'jp', name: 'Japan', code: 'JP' },
-        { id: 'au', name: 'Australia', code: 'AU' },
-        { id: 'sg', name: 'Singapore', code: 'SG' }
-      ]);
-    } catch (error) {
-      console.error('Error loading data:', error);
-    }
-  };
 
   const populateForm = () => {
     if (!client) return;

@@ -91,7 +91,7 @@ export default function ClientDetail() {
         <div className="flex space-x-3">
 
           <Button variant="outline" onClick={()=>setEditing(true)}>Edit Client</Button>
-          <Button onClick={()=>navigate('/deals?create=1')}>Create Deal</Button>
+          <Button onClick={()=>navigate('/deals?create=1&client='+client.id)}>Create Deal</Button>
 
         </div>
 

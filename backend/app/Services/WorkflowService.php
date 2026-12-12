@@ -474,7 +474,7 @@ class WorkflowService
                 "currency" => $deal->currency,
                 "outstanding" => $this->crm->decimal($left),
                 "deal_outstanding" => $this->crm->decimal(
-                    $this->crm->cents($deal->amount) -
+                    app(AccountingDebitNotes::class)->gross($deal->id) -
                         $this->credit($deal->id) -
                         $this->received($deal->id),
                 ),
