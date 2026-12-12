@@ -1,0 +1,41 @@
+import {useEffect,useState,type FormEvent} from 'react';
+import {api,ApiError} from '@/crm/api';
+import {useAuth} from '@/contexts/AuthContext';
+import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
+import {Button} from '@/components/ui/button';
+import {Input} from '@/components/ui/input';
+import {Textarea} from '@/components/ui/textarea';
+import {Label} from '@/components/ui/label';
+import {Badge} from '@/components/ui/badge';
+import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
+type Details=Record<string,string>;
+type Revision={id:number;status:'draft'|'submitted'|'approved';details:Details;created_by:number;entity_id:number|null};
+type Overview={record:Revision|null;staff:{id:number;name:string}[];excluded_records:number;posting_locked:boolean};
+export default function AccountingSetupForm({rtl,entityId}:{rtl:boolean;entityId:string}){
+ const {can,user}=useAuth(),t=(en:string,ar:string)=>rtl?ar:en;
+ const [data,setData]=useState<Overview>(),[form,setForm]=useState<Details>({}),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [expanded,setExpanded]=useState(!entityId);
+ async function load(){const r=await api<Overview>('accounting/setup');setData(r);setForm(Object.fromEntries(Object.entries(r.record?.details||{}).map(([k,v])=>[k,v==null?'':String(v)])));setDirty(false);}
+ useEffect(()=>{load().catch(e=>setError(e.message));},[]);
+ const change=(key:string,value:string)=>{setForm(f=>({...f,[key]:value}));setDirty(true);setNotice('');};
+ async function action(command:'save'|'submit'|'approve',event?:FormEvent){event?.preventDefault();if(busy)return;setBusy(true);setError('');setNotice('');try{if(command==='save')await api('accounting/setup','POST',{expected_id:data?.record?.id??null,details:form});else{if(!data?.record)throw Error(t('Save the draft first.','احفظ المسودة أولاً.'));await api('accounting/setup/'+data.record.id+'/'+command,'POST',command==='approve'?{entity_id:Number(entityId)}:{});}await load();setNotice(t('Saved. Posting remains locked.','تم الحفظ. يظل الترحيل مقفلاً.'));}catch(e){setError(e instanceof ApiError&&Object.keys(e.errors).length?Object.values(e.errors).flat().join('\n'):(e as Error).message);}finally{setBusy(false);}}
+ const input=(key:string,en:string,ar:string,type='text')=><div className="space-y-2"><Label htmlFor={'setup-'+key}>{t(en,ar)}</Label><Input id={'setup-'+key} type={type} value={form[key]||''} disabled={busy||!can('accounting.configure')} onChange={e=>change(key,e.target.value)}/></div>;
+ const notes=(key:string,en:string,ar:string)=><div className="space-y-2"><Label htmlFor={'setup-'+key}>{t(en,ar)}</Label><Textarea id={'setup-'+key} value={form[key]||''} disabled={busy||!can('accounting.configure')} onChange={e=>change(key,e.target.value)}/></div>;
+ const select=(key:string,en:string,ar:string,options:{value:string;label:string}[])=><div className="space-y-2"><Label>{t(en,ar)}</Label><Select value={form[key]||''} disabled={busy||!can('accounting.configure')} onValueChange={v=>change(key,v)}><SelectTrigger aria-label={t(en,ar)}><SelectValue placeholder={t('Select','اختر')}/></SelectTrigger><SelectContent>{options.map(o=><SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select></div>;
+ const staff=(data?.staff||[]).map(u=>({value:String(u.id),label:u.name}));
+ return <Card><CardHeader><div className="flex flex-wrap justify-between gap-3"><div><CardTitle>{t('Live accounting setup','إعداد المحاسبة الفعلية')}</CardTitle><CardDescription>{t('Save your remaining details here. Saving or approving this form never enables posting.','احفظ البيانات المتبقية هنا. الحفظ أو الاعتماد لا يفعّل الترحيل.')}</CardDescription></div><Button type="button" variant="outline" onClick={()=>setExpanded(v=>!v)}>{expanded?t('Hide setup','إخفاء الإعداد'):t('Open setup','فتح الإعداد')}</Button></div></CardHeader>
+ {expanded&&<CardContent><form onSubmit={e=>void action('save',e)} className="space-y-5"><div className="flex flex-wrap gap-2"><Badge variant="outline">{t('Zero opening balances','أرصدة افتتاحية صفرية')}</Badge><Badge variant="outline">{t('Proposed chart','دليل الحسابات المقترح')}</Badge><Badge variant="outline">EGP · Africa/Cairo</Badge><Badge variant="outline">{t('Demo records excluded','السجلات التجريبية مستبعدة')}</Badge><Badge variant="secondary">{data?.posting_locked!==false?t('Posting locked','الترحيل مقفل'):t('Posting uses approved financial controls','الترحيل يخضع للضوابط المالية المعتمدة')}</Badge></div>
+ {!data&& !error&&<p role="status">{t('Loading setup…','جارٍ تحميل الإعداد…')}</p>}
+ {data&&<><p className="text-sm text-muted-foreground">{t('Saved status: ','حالة الحفظ: ')}{data.record?.status||t('Not saved','غير محفوظ')}{dirty?t(' · Unsaved changes',' · تعديلات غير محفوظة'):''}</p>
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+ {input('company_name','Registered company name','الاسم القانوني للشركة')}{input('tax_number','Tax registration number (if applicable)','رقم التسجيل الضريبي (إن وجد)')}
+ {select('preparer_id','Finance preparer','مُعد الحسابات',staff)}{select('finance_owner_id','Independent finance approver','المعتمد المالي المستقل',staff)}
+ {input('start_date','Accounting start date','تاريخ بدء المحاسبة','date')}{input('fiscal_year_start','Financial year begins','بداية السنة المالية','date')}{input('fiscal_year_end','Financial year ends','نهاية السنة المالية','date')}{input('framework','Accounting framework','الإطار المحاسبي')}
+ {select('tax_registered','Tax/VAT registered?','مسجل ضريبياً؟',[{value:'yes',label:t('Yes','نعم')},{value:'no',label:t('No','لا')}])}
+ {select('commission_cost','Commission accounting treatment','المعالجة المحاسبية للعمولات',[{value:'expense',label:t('Expense','مصروف')},{value:'deferred_cost',label:t('Deferred acquisition cost','تكلفة اكتساب مؤجلة')}])}
+ {notes('tax_rules','Tax rates, exemptions and inclusive/exclusive prices','الضرائب والإعفاءات والأسعار الشاملة أو غير الشاملة')}{notes('recognition','When revenue is earned','موعد إثبات الإيراد')}{notes('commission_rules','Commission percentage, basis, earning and payout','نسبة العمولة وأساسها وموعد استحقاقها وصرفها')}{notes('bank_accounts','Bank/cash names and currencies — no passwords','أسماء الحسابات البنكية والنقدية والعملات — دون كلمات مرور')}{notes('workflows','First workflows: sales, purchasing, commissions, payroll','المسارات المطلوبة أولاً: المبيعات والمشتريات والعمولات والرواتب')}
+ </div><p className="text-sm text-muted-foreground">{t('Drafts may be incomplete. Submission requires all details and different preparer/approver accounts. To approve, select the matching legal entity above; create it with the existing Legal entity button if needed. Policies, cutover and posting activation remain separately controlled.','يمكن حفظ مسودة ناقصة. الإرسال يتطلب اكتمال البيانات واختلاف المُعد والمعتمد. للاعتماد اختر الكيان القانوني المطابق من أعلى الصفحة، أو أنشئه بزر الكيان القانوني الحالي. تظل السياسات والتحويل وتفعيل الترحيل تحت ضوابط مستقلة.')}</p>
+ <div className="flex flex-wrap gap-2">{can('accounting.configure')&&<Button type="submit" disabled={busy||(!dirty&&!!data.record)}>{t('Save draft','حفظ المسودة')}</Button>}{can('accounting.configure')&&data.record?.status==='draft'&&Number(data.record.created_by)===Number(user?.id)&&<Button type="button" variant="outline" disabled={busy||dirty} onClick={()=>void action('submit')}>{t('Submit for review','إرسال للمراجعة')}</Button>}{can('accounting.policy_approve')&&data.record?.status==='submitted'&&Number(form.finance_owner_id)===Number(user?.id)&&Number(data.record.created_by)!==Number(user?.id)&&<Button type="button" variant="outline" disabled={busy||dirty||!entityId} onClick={()=>void action('approve')}>{t('Approve setup','اعتماد الإعداد')}</Button>}<Button type="button" variant="outline" disabled={busy} onClick={()=>{setError('');void load().catch(e=>setError(e.message));}}>{t('Reload saved','إعادة تحميل المحفوظ')}</Button></div></>}
+ {error&&<p role="alert" className="text-destructive whitespace-pre-wrap">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
+ </form></CardContent>}</Card>;
+}
