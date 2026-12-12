@@ -146,6 +146,7 @@ Route::prefix('api')->group(function () {
         $workspace=\App\Http\Controllers\WorkspaceController::class;
         Route::get('workspace/search',[$workspace,'search']);
         Route::get('workspace/cash-movements',[$workspace,'cashMovements']);Route::get('workspace/backup-status',[$workspace,'backupStatus']);Route::post('workspace/backup',[$workspace,'backup'])->middleware('throttle:2,1,crm-backup');
+        Route::post('workspace/floorplan/unpublish',[$workspace,'unpublishFloorPlan']);Route::post('workspace/floorplan/publish',[$workspace,'publishFloorPlan']);Route::get('workspace/floorplan/plan',[$workspace,'readFloorPlan']);Route::put('workspace/floorplan/plan',[$workspace,'saveFloorPlan']);Route::post('workspace/floorplan/background',[$workspace,'uploadFloorPlan'])->middleware('throttle:10,1,floorplan-upload');Route::get('workspace/floorplan/plan/{plan}/background',[$workspace,'floorPlanBackground'])->whereNumber('plan');
         Route::get('workspace/floorplan',[$workspace,'floorplan']);Route::put('workspace/floorplan',[$workspace,'layout']);
         Route::get('workspace/finance',[$workspace,'finance']);
         Route::get('workspace/requests',[$workspace,'requests']);Route::post('workspace/requests',[$workspace,'request']);Route::post('workspace/requests/{id}/review',[$workspace,'review']);
@@ -224,3 +225,6 @@ Route::prefix('api/intake')->middleware([CrmAuthenticated::class,'throttle:120,1
     Route::get('controls',[$c,'controls']);Route::put('controls',[$c,'saveControls']);
     Route::get('deliveries',[$c,'deliveries']);Route::post('replay',[$c,'replay']);Route::post('reconcile',[$c,'reconcile']);
 });
+
+Route::get('api/public/floorplans',[\App\Http\Controllers\PublicFloorPlanController::class,'index'])->middleware('throttle:60,1,public-floorplans');
+Route::get('api/public/floorplans/{plan}/background',[\App\Http\Controllers\PublicFloorPlanController::class,'background'])->whereNumber('plan')->middleware('throttle:120,1,public-floorplan-images');

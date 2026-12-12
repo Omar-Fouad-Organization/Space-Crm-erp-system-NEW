@@ -4,6 +4,17 @@ import assert from 'node:assert/strict';
 // Phase 6.3 permits only removal of the exact redundant edit-dialog mount.
 // Every other byte of each locked business page/layout remains protected.
 export function expectedPreservedSource(path, before) {
+  // User-requested floor-plan editor replaces only the legacy SVG and numeric placement form.
+  if (path === 'src/pages/WorkflowWorkspace.tsx') {
+    let expected="import FloorplanWorkspace from '@/components/floorplan/FloorplanWorkspace';\n"+before;
+    expected=expected.replace('<PhysicalFloorplan','<FloorplanWorkspace');
+    const start=expected.indexOf('                  <ActionForm\n                    title="Position Booth on Floor Plan"');
+    const end=expected.indexOf('                  <ActionForm\n                    title="Set Reservation Expiry"',start);
+    assert.ok(start>=0&&end>start,'Original floor-plan numeric form anchor');
+    expected=expected.slice(0,start)+expected.slice(end);
+    const tail=expected.indexOf('\nfunction PhysicalFloorplan(');assert.ok(tail>=0,'Original floor-plan SVG anchor');
+    return expected.slice(0,tail).trimEnd()+'\n';
+  }
   // Reviewed accounting correction: Cairo civil receipt dates only. All markup,
   // classes, fields, dialogs, money calculations and UTC event timestamps stay locked.
   if (path === 'src/pages/Payments.tsx') {

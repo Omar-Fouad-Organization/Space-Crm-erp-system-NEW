@@ -1,3 +1,4 @@
+import FloorplanWorkspace from '@/components/floorplan/FloorplanWorkspace';
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, exportCsv, money, label } from "@/crm/api";
@@ -647,7 +648,7 @@ export default function WorkflowWorkspace() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <PhysicalFloorplan
+                  <FloorplanWorkspace
                     booths={list("booths")}
                     layouts={rows}
                     exhibitions={list("exhibitions")}
@@ -690,17 +691,6 @@ export default function WorkflowWorkspace() {
                 role || "",
               ) && (
                 <>
-                  <ActionForm
-                    title="Position Booth on Floor Plan"
-                    fields={[
-                      ref("booth_id", "Booth", list("booths")),
-                      text("x", "X Position (0–950)", "number"),
-                      text("y", "Y Position (0–550)", "number"),
-                      text("width", "Width (30–400)", "number"),
-                      text("height", "Height (30–400)", "number"),
-                    ]}
-                    onSubmit={(v) => save("floorplan", v, "PUT")}
-                  />
                   <ActionForm
                     title="Set Reservation Expiry"
                     fields={[
@@ -1113,84 +1103,5 @@ export function ActivityTimeline({
         {!rows.length && !error && <p>No linked activities yet.</p>}
       </CardContent>
     </Card>
-  );
-}
-
-function PhysicalFloorplan({
-  booths,
-  layouts,
-  exhibitions,
-}: {
-  booths: any[];
-  layouts: any[];
-  exhibitions: any[];
-}) {
-  const [selected, setSelected] = useState("");
-  const expo = selected || exhibitions[0]?.id;
-  const positioned = booths.filter(
-    (b) =>
-      b.exhibition_id === expo &&
-      layouts.some((l) => String(l.booth_id) === b.id),
-  );
-  return (
-    <div className="space-y-3 mb-6">
-      <Label>Floor Plan Exhibition</Label>
-      <Select value={expo} onValueChange={setSelected}>
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {exhibitions.map((e) => (
-            <SelectItem key={e.id} value={e.id}>
-              {e.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <svg
-        viewBox="0 0 1000 600"
-        role="img"
-        aria-label="Saved booth floor plan"
-        className="w-full border rounded bg-slate-50"
-      >
-        {positioned.map((b) => {
-          const l = layouts.find((l) => String(l.booth_id) === b.id);
-          return (
-            <a key={b.id} href={"#/booths/" + b.id}>
-              <rect
-                x={l.x}
-                y={l.y}
-                width={l.width}
-                height={l.height}
-                fill={
-                  b.status === "Available"
-                    ? "#dcfce7"
-                    : b.status === "Sold"
-                      ? "#fee2e2"
-                      : "#fef3c7"
-                }
-                stroke="#475569"
-              />
-              <text x={l.x + 5} y={l.y + 20} fontSize="14">
-                {b.name}
-              </text>
-              <text x={l.x + 5} y={l.y + 38} fontSize="12">
-                {b.status}
-              </text>
-            </a>
-          );
-        })}
-        {!positioned.length && (
-          <text x="24" y="40" fontSize="18">
-            No saved positions. Use Position Booth below.
-          </text>
-        )}
-      </svg>
-      <p className="text-sm text-muted-foreground">
-        Green: available · Amber: reserved · Red: sold. Only explicitly
-        positioned booths appear on the physical plan; all booths remain in the
-        hall list.
-      </p>
-    </div>
   );
 }

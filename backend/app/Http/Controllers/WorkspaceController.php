@@ -821,6 +821,7 @@ class WorkspaceController extends Controller
             "y" => "required|integer|min:0|max:550",
             "width" => "required|integer|min:30|max:400",
             "height" => "required|integer|min:30|max:400",
+            "expected_version"=>"sometimes|integer|min:0",
         ]);
         $this->access->check("booths", $v["booth_id"], $r->user());
         abort_if(
@@ -828,31 +829,15 @@ class WorkspaceController extends Controller
             422,
             "Booth must fit inside the 1000 × 600 floor plan.",
         );
-        $old = DB::table("booth_layouts")
-            ->where("booth_id", $v["booth_id"])
-            ->first();
-        DB::table("booth_layouts")->updateOrInsert(
-            ["booth_id" => $v["booth_id"]],
-            [
-                ...$v,
-                "created_by" => $old->created_by ?? $r->user()->id,
-                "created_at" => $old->created_at ?? now(),
-                "updated_at" => now(),
-            ],
-        );
-        $after = DB::table("booth_layouts")
-            ->where("booth_id", $v["booth_id"])
-            ->first();
-        $this->crm->audit(
-            "booth_layouts",
-            $after->id,
-            "layout",
-            $r->user()->id,
-            $old,
-            $after,
-        );
-        return ["saved" => true];
+        return app(\App\Services\FloorPlans::class)->legacy($v,$r->user());
     }
+    public function publishFloorPlan(Request $r,\App\Services\FloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer','hall'=>'nullable|string|max:100','expected_version'=>'required|integer|min:0','confirm_publication'=>'required|accepted']);return $s->publish($v['exhibition_id'],$v['hall']??'',$v['expected_version'],$r->user());}
+    public function unpublishFloorPlan(Request $r,\App\Services\FloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer','hall'=>'nullable|string|max:100','expected_version'=>'required|integer|min:0']);return $s->unpublish($v['exhibition_id'],$v['hall']??'',$v['expected_version'],$r->user());}
+    public function readFloorPlan(Request $r,\App\Services\FloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer','hall'=>'nullable|string|max:100']);return response()->json($s->read($v['exhibition_id'],$v['hall']??'',$r->user()))->header('Cache-Control','private, no-store');}
+    public function saveFloorPlan(Request $r,\App\Services\FloorPlans $s){return $s->save($r->all(),$r->user());}
+    public function uploadFloorPlan(Request $r,\App\Services\FloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer','hall'=>'nullable|string|max:100','expected_version'=>'required|integer|min:0','file'=>'required|file']);return $s->upload($v['exhibition_id'],$v['hall']??'',$v['expected_version'],$r->file('file'),$r->user());}
+    public function floorPlanBackground(Request $r,int $plan,\App\Services\FloorPlans $s){return $s->background($plan,$r->user());}
+
     public function accessSettings(Request $r)
     {
         abort_unless($r->user()->role === "super_admin", 403);

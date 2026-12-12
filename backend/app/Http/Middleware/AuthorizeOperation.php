@@ -32,7 +32,7 @@ class AuthorizeOperation
                 'expenses' => 'expenses.view', 'expense' => 'expenses.create',
                 'collections' => 'collections.view', 'collectionNote' => 'collections.assign',
                 'requests' => 'workflow.view', 'audit' => 'audit.view',
-                'floorplan' => 'booths.view', 'layout' => 'booths.layout.edit', 'reservation' => 'booths.reserve',
+                'floorplan', 'readFloorPlan', 'floorPlanBackground' => 'booths.view', 'layout', 'saveFloorPlan', 'uploadFloorPlan', 'publishFloorPlan', 'unpublishFloorPlan' => 'booths.layout.edit', 'reservation' => 'booths.reserve',
                 'reminders' => 'reminders.view', 'reminder' => 'reminders.create', 'cancelReminder' => 'reminders.cancel',
                 'runReminders' => 'system.reminders', 'backup', 'backupStatus' => 'system.backup',
                 'accessSettings', 'setAccess', 'team' => 'permissions.manage',
