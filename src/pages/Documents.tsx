@@ -1,7 +1,13 @@
+import {useQuickCreate} from '@/hooks/useQuickCreate';
+import {useSearchParams} from 'react-router-dom';
+import {useAuth} from '@/contexts/AuthContext';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {authorizeExport} from '@/crm/api';
 import {useExhibitionField} from '@/components/forms/useExhibitionField';
-import {api} from '@/crm/api';
+import {api,apiDownload} from '@/crm/api';
+import {moneyGroups,totalsLabel} from '@/lib/commercialViews';
+import {openWebLink} from '@/lib/recordActions';
+import {cairoDate} from '@/lib/accountingDate';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,6 +111,8 @@ interface FileAttachment {
 }
 
 interface Document {
+  deal_id?:string;
+  client_id?:string;
   exhibition_id?: string;
   id: string;
   document_number: string;
@@ -130,10 +138,10 @@ interface Document {
 interface DocumentStats {
   total: number;
   draft: number;
-  sent: number;
+  approved: number;
   signed: number;
   review: number;
-  totalValue: number;
+  totalValue: string;
   overdue: number;
 }
 
@@ -179,13 +187,36 @@ const Documents = () => {
     loadDocuments();
   }, []);
 
+  const [query]=useSearchParams();
+  const [saving,setSaving]=useState(false);
+  const [linked,setLinked]=useState<Pick<Document,'deal_id'|'client_id'|'client_name'|'deal_name'> | null>(null);
+  const refs=(original:typeof linked)=>({
+    client_id:original?.client_name===formData.client_name ? original?.client_id : undefined,
+    deal_id:original?.deal_name===formData.deal_name ? original?.deal_id : undefined,
+  });
+  const {can}=useAuth();
+  useQuickCreate(()=>{
+    if(!can('documents.create'))return;
+    resetForm();
+    const dealId=query.get('deal');
+    if(!dealId){setCreateDialogOpen(true);return;}
+    void api<any>('records/deals/'+encodeURIComponent(dealId)).then(({data})=>{
+      if(!data.name||!data.client_id_label)throw new Error('The linked deal or client is unavailable.');
+      setLinked({deal_id:String(data.id),client_id:String(data.client_id),client_name:data.client_id_label,deal_name:data.name});
+      setFormData(previous=>({...previous,client_name:data.client_id_label,deal_name:data.name}));
+      setCreateDialogOpen(true);
+    }).catch(error=>toast({title:'Could not load linked contract details',description:error.message,variant:'destructive'}));
+  });
   const loadDocuments = async () => {setLoading(true);try{setDocuments(await apiAll('documents') as any);}catch(error){toast({title:'Unable to load records',description:(error as Error).message,variant:'destructive'});}finally{setLoading(false);}};
 
   const handleCreateDocument = async () => {
+    if(saving||!can('documents.create'))return;
+    setSaving(true);
+    let saved=false;
     try {
       let newDocument: Document = {
         id: Date.now().toString(),
-        document_number: `DOC-2026-${String(documents.length + 1).padStart(3, '0')}`,
+        document_number: 'DOC-'+crypto.randomUUID(),
         title: formData.title,
         description: formData.description,
         document_type: formData.document_type,
@@ -202,7 +233,8 @@ const Documents = () => {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       };
-      newDocument=await apiSave('documents',{...newDocument,...createExhibition.payload}) as any;
+      newDocument=await apiSave('documents',{...newDocument,...refs(linked),...createExhibition.payload}) as any;
+      saved=true;
       for(const file of selectedFiles){const data=new FormData();data.append('file',file);await api(`documents/${newDocument.id}/attachments`,'POST',data);}
       await loadDocuments();
       setCreateDialogOpen(false);
@@ -213,12 +245,17 @@ const Documents = () => {
         description: `Document "${formData.title}" has been created successfully`,
       });
     } catch (error: any) {
+      if(saved) {
+        await loadDocuments();
+        setCreateDialogOpen(false);
+        resetForm();
+      }
       toast({
-        title: "Error",
-        description: error.message || "Failed to create document",
-        variant: "destructive",
+        title: saved ? 'Document saved. Check its attachments before retrying missing files.' : 'Unable to create document',
+        description: error.message,
+        variant: 'destructive',
       });
-    }
+    } finally {setSaving(false);}
   };
 
   const handleUpdateDocument = async () => {
@@ -240,7 +277,7 @@ const Documents = () => {
         tags: formData.tags ? formData.tags.split(',').map(tag => tag.trim()) : [],
         updated_at: new Date().toISOString()
       };
-      updatedDocument=await apiSave('documents',{...updatedDocument,...editExhibition.payload},selectedDocument.id) as any;
+      updatedDocument=await apiSave('documents',{...updatedDocument,...refs(selectedDocument),...editExhibition.payload},selectedDocument.id) as any;
       setDocuments(prev => prev.map(doc =>
         doc.id === selectedDocument.id ? updatedDocument : doc
       ));
@@ -288,6 +325,8 @@ const Documents = () => {
   const handleUpdateStatus = async(documentId:string,newStatus:string)=>{try{const updated=await apiSave('documents',{status:newStatus},documentId);setDocuments(prev=>prev.map(doc=>doc.id===documentId?updated as any:doc));}catch(error){toast({title:'Update failed',description:(error as Error).message,variant:'destructive'});}};
 
   const resetForm = () => {
+    setLinked(null);
+    setSelectedFiles([]);
     setFormData({
       title: '',
       description: '',
@@ -417,11 +456,11 @@ const Documents = () => {
   const stats: DocumentStats = {
     total: documents.length,
     draft: documents.filter(d => d.status === 'Draft').length,
-    sent: documents.filter(d => d.status === 'Sent').length,
+    approved: documents.filter(d => d.status === 'Approved').length,
     signed: documents.filter(d => d.status === 'Signed').length,
     review: documents.filter(d => d.status === 'Review').length,
-    totalValue: documents.reduce((sum, d) => sum + (d.contract_value || 0), 0),
-    overdue: documents.filter(d => d.signature_deadline && new Date(d.signature_deadline) < new Date() && d.status !== 'Signed').length
+    totalValue: totalsLabel(moneyGroups(documents.filter(d=>d.contract_value!=null),'contract_value')),
+    overdue: documents.filter(d => d.signature_deadline && d.signature_deadline.slice(0,10) < cairoDate() && !['Signed','Archived'].includes(d.status)).length
   };
 
   const getTypeColor = (type: string) => {
@@ -440,7 +479,7 @@ const Documents = () => {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'Signed': return 'bg-green-100 text-green-800 border-green-200';
-      case 'Sent': return 'bg-blue-100 text-blue-800 border-blue-200';
+      case 'Approved': return 'bg-blue-100 text-blue-800 border-blue-200';
       case 'Review': return 'bg-purple-100 text-purple-800 border-purple-200';
       case 'Draft': return 'bg-gray-100 text-gray-800 border-gray-200';
       case 'Expired': return 'bg-red-100 text-red-800 border-red-200';
@@ -463,7 +502,7 @@ const Documents = () => {
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'Signed': return <FileCheck className="h-4 w-4 text-green-600" />;
-      case 'Sent': return <Send className="h-4 w-4 text-blue-600" />;
+      case 'Approved': return <Send className="h-4 w-4 text-blue-600" />;
       case 'Review': return <Eye className="h-4 w-4 text-purple-600" />;
       case 'Draft': return <FileText className="h-4 w-4 text-gray-600" />;
       case 'Expired': return <Clock className="h-4 w-4 text-red-600" />;
@@ -520,7 +559,7 @@ const Documents = () => {
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh
           </Button>
-          <Button onClick={() => setCreateDialogOpen(true)}>
+          <Button disabled={!can("documents.create")} onClick={() => {resetForm(); setCreateDialogOpen(true)}}>
             <Plus className="h-4 w-4 mr-2" />
             Add Document
           </Button>
@@ -564,10 +603,10 @@ const Documents = () => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Sent
+                  Approved
                 </p>
                 <p className="text-2xl font-bold">
-                  {stats.sent}
+                  {stats.approved}
                 </p>
               </div>
               <Send className="h-6 w-6 text-blue-600" />
@@ -627,7 +666,7 @@ const Documents = () => {
                   Total Value
                 </p>
                 <p className="text-2xl font-bold">
-                  {formatCurrency(stats.totalValue)}
+                  {stats.totalValue}
                 </p>
               </div>
               <DollarSign className="h-6 w-6 text-green-600" />
@@ -671,10 +710,8 @@ const Documents = () => {
                       <SelectItem value="all-status">All Status</SelectItem>
                       <SelectItem value="Draft">Draft</SelectItem>
                       <SelectItem value="Review">Review</SelectItem>
-                      <SelectItem value="Sent">Sent</SelectItem>
+                      <SelectItem value="Approved">Approved</SelectItem>
                       <SelectItem value="Signed">Signed</SelectItem>
-                      <SelectItem value="Expired">Expired</SelectItem>
-                      <SelectItem value="Cancelled">Cancelled</SelectItem>
                       <SelectItem value="Archived">Archived</SelectItem>
                     </SelectContent>
                   </Select>
@@ -692,6 +729,7 @@ const Documents = () => {
                       <SelectItem value="Quote">Quote</SelectItem>
                       <SelectItem value="Report">Report</SelectItem>
                       <SelectItem value="Legal">Legal</SelectItem>
+                      <SelectItem value="Other">Other</SelectItem>
                     </SelectContent>
                   </Select>
                   <Select value={priorityFilter} onValueChange={setPriorityFilter}>
@@ -729,7 +767,7 @@ const Documents = () => {
                     : "Try adjusting your search or filter criteria"}
                 </p>
                 {documents.length === 0 && (
-                  <Button onClick={() => setCreateDialogOpen(true)}>
+                  <Button disabled={!can("documents.create")} onClick={() => {resetForm(); setCreateDialogOpen(true)}}>
                     <Plus className="h-4 w-4 mr-2" />
                     Create First Document
                   </Button>
@@ -827,7 +865,7 @@ const Documents = () => {
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          {document.attachments.slice(0, 4).map((attachment) => (
+                          {document.attachments.map((attachment) => (
                             <div key={attachment.id} className="flex items-center gap-2 bg-muted rounded-md px-2 py-1 text-sm">
                               {getFileIcon(attachment.type)}
                               <div className="min-w-0">
@@ -840,7 +878,9 @@ const Documents = () => {
                                 variant="ghost"
                                 size="sm"
                                 className="h-6 w-6 p-0"
-                                onClick={() => window.open(attachment.url, '_blank')}
+                                aria-label={'Download '+attachment.name}
+                                disabled={!can('documents.attachments.download')}
+                                onClick={() => apiDownload('attachments/'+attachment.id,attachment.name).catch(error=>toast({title:'Download failed',description:error.message,variant:'destructive'}))}
                               >
                                 <ExternalLink className="h-3 w-3" />
                               </Button>
@@ -848,18 +888,14 @@ const Documents = () => {
                                 variant="ghost"
                                 size="sm"
                                 className="h-6 w-6 p-0 text-red-600 hover:text-red-800"
-                                onClick={() => handleFileDelete(document.id, attachment.id)}
+                                aria-label={'Remove '+attachment.name}
+                                disabled={!can('documents.attachments.delete')}
+                                onClick={() => {if(window.confirm('Remove '+attachment.name+' from this document?'))void handleFileDelete(document.id, attachment.id)}}
                               >
                                 <X className="h-3 w-3" />
                               </Button>
                             </div>
                           ))}
-                          {document.attachments.length > 4 && (
-                            <div className="flex items-center gap-2 bg-muted rounded-md px-2 py-1 text-sm">
-                              <FolderOpen className="h-4 w-4" />
-                              <span>+{document.attachments.length - 4} more files</span>
-                            </div>
-                          )}
                         </div>
                       </div>
                     )}
@@ -870,7 +906,7 @@ const Documents = () => {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => window.open(document.file_url, '_blank')}
+                          onClick={() => openWebLink(document.file_url)}
                         >
                           <ExternalLink className="h-4 w-4 mr-2" />
                           View
@@ -895,7 +931,7 @@ const Documents = () => {
                           variant="outline"
                           size="sm"
                           onClick={() => window.document.getElementById(`file-upload-${document.id}`)?.click()}
-                          disabled={uploadingFiles}
+                          disabled={uploadingFiles || !can('documents.attachments.upload')}
                         >
                           {uploadingFiles ? (
                             <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -907,7 +943,7 @@ const Documents = () => {
                       </div>
 
                       {/* Quick Status Actions */}
-                      {document.status === 'Draft' && (
+                      {can('documents.edit') && document.status === 'Draft' && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -917,29 +953,29 @@ const Documents = () => {
                           Review
                         </Button>
                       )}
-                      {document.status === 'Review' && (
+                      {can('documents.edit') && document.status === 'Review' && (
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => handleUpdateStatus(document.id, 'Sent')}
+                          onClick={() => handleUpdateStatus(document.id, 'Approved')}
                         >
                           <Send className="h-4 w-4 mr-2" />
-                          Send
+                          Mark approved
                         </Button>
                       )}
-                      {document.status === 'Sent' && (
+                      {can('documents.edit') && document.status === 'Approved' && (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => handleUpdateStatus(document.id, 'Signed')}
                         >
                           <FileCheck className="h-4 w-4 mr-2" />
-                          Sign
+                          Mark signed
                         </Button>
                       )}
 
                       {/* More Actions Menu */}
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" size="sm">
                             <MoreHorizontal className="h-4 w-4" />
@@ -947,41 +983,41 @@ const Documents = () => {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                          <DropdownMenuItem onClick={() => openEditDialog(document)}>
+                          <DropdownMenuItem disabled={!can('documents.edit')} onClick={() => openEditDialog(document)}>
                             <Edit className="h-4 w-4 mr-2" />
                             Edit Document
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             onClick={() => handleUpdateStatus(document.id, 'Draft')}
-                            disabled={document.status === 'Draft'}
+                            disabled={!can('documents.edit') || document.status === 'Draft'}
                           >
                             <FileText className="h-4 w-4 mr-2" />
                             Mark as Draft
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => handleUpdateStatus(document.id, 'Review')}
-                            disabled={document.status === 'Review'}
+                            disabled={!can('documents.edit') || document.status === 'Review'}
                           >
                             <Eye className="h-4 w-4 mr-2" />
                             Mark as Review
                           </DropdownMenuItem>
                           <DropdownMenuItem
-                            onClick={() => handleUpdateStatus(document.id, 'Sent')}
-                            disabled={document.status === 'Sent'}
+                            onClick={() => handleUpdateStatus(document.id, 'Approved')}
+                            disabled={!can('documents.edit') || document.status === 'Approved'}
                           >
                             <Send className="h-4 w-4 mr-2" />
-                            Mark as Sent
+                            Mark as Approved
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => handleUpdateStatus(document.id, 'Signed')}
-                            disabled={document.status === 'Signed'}
+                            disabled={!can('documents.edit') || document.status === 'Signed'}
                           >
                             <FileCheck className="h-4 w-4 mr-2" />
                             Mark as Signed
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem
+                          <DropdownMenuItem disabled={!can('documents.delete')}
                             onClick={() => {
                               setDocumentToDelete(document);
                               setDeleteDialogOpen(true);
@@ -1010,7 +1046,7 @@ const Documents = () => {
       </Tabs>
 
       {/* Create Document Dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog open={createDialogOpen} onOpenChange={open=>{if(!saving)setCreateDialogOpen(open)}}>
         <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>Create New Document</DialogTitle>
@@ -1053,6 +1089,7 @@ const Documents = () => {
                         <SelectItem value="Quote">Quote</SelectItem>
                         <SelectItem value="Report">Report</SelectItem>
                         <SelectItem value="Legal">Legal</SelectItem>
+                        <SelectItem value="Other">Other</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1144,7 +1181,7 @@ const Documents = () => {
 
               <TabsContent value="files" className="space-y-4 mt-4">
                 <div className="space-y-4">
-                  <div>
+                  {can('documents.attachments.upload') && <div>
                     <Label>Attach Files</Label>
                     <div
                       className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${
@@ -1208,7 +1245,7 @@ const Documents = () => {
                         </div>
                       )}
                     </div>
-                  </div>
+                  </div>}
                 </div>
               </TabsContent>
             </Tabs>
@@ -1217,10 +1254,10 @@ const Documents = () => {
           {/* Fixed Footer */}
           {createExhibition.field}
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+            <Button variant="outline" disabled={saving} onClick={() => setCreateDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleCreateDocument}>
+            <Button disabled={saving || !formData.title.trim() || !formData.client_name.trim()} onClick={handleCreateDocument}>
               Create Document
             </Button>
           </DialogFooter>
@@ -1261,6 +1298,7 @@ const Documents = () => {
                     <SelectItem value="Quote">Quote</SelectItem>
                     <SelectItem value="Report">Report</SelectItem>
                     <SelectItem value="Legal">Legal</SelectItem>
+                    <SelectItem value="Other">Other</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -1283,10 +1321,8 @@ const Documents = () => {
                   <SelectContent>
                     <SelectItem value="Draft">Draft</SelectItem>
                     <SelectItem value="Review">Review</SelectItem>
-                    <SelectItem value="Sent">Sent</SelectItem>
+                    <SelectItem value="Approved">Approved</SelectItem>
                     <SelectItem value="Signed">Signed</SelectItem>
-                    <SelectItem value="Expired">Expired</SelectItem>
-                    <SelectItem value="Cancelled">Cancelled</SelectItem>
                     <SelectItem value="Archived">Archived</SelectItem>
                   </SelectContent>
                 </Select>

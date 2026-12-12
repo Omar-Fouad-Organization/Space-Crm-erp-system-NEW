@@ -102,7 +102,11 @@ class CrmService
             $fields['exhibition_id'] = ['type'=>'relation', 'resource'=>'exhibitions'];
         }
         foreach ($fields as $key => $field) {
-            if ($field['type'] === 'relation' && !empty($data[$key])) {
+            if ($field['type'] === 'relation') {
+                // Rebuild labels from current, visible links only. Legacy form
+                // attributes may still contain labels for disconnected records.
+                unset($data[$key.'_label']);
+                if (empty($data[$key])) continue;
                 try { $this->authorize($field['resource'],$user); }
                 catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { unset($data[$key]); continue; }
                 $label = $this->labels[$field['resource']][$data[$key]] ?? (app(PermissionPolicy::class)->enabled() ? $this->visible($field['resource'], $user) : DB::table($field['resource']))->where('id', $data[$key])->value('name');
@@ -172,11 +176,20 @@ class CrmService
             }
         }
         if ($resource === 'documents') $data['attachments'] = DB::table('attachments')->where('document_id', $row->id)->get(['id','name','mime','size']);
-        if ($resource === 'meetings') {
-            $data['attendee_ids'] = DB::table('meeting_attendees')->where('meeting_id', $row->id)->pluck('user_id');
-            $data['attendee_names'] = DB::table('users')->whereIn('id',$data['attendee_ids'])->pluck('name');
+        if ($resource === 'meetings' || $resource === 'employees') {
+            $policy = app(PermissionPolicy::class);
+            $directory = !$policy->enabled() || $policy->allows('users.view', $user);
+            if ($resource === 'meetings') {
+                unset($data['attendee_ids'], $data['attendee_names']);
+                if ($directory) {
+                    $data['attendee_ids'] = DB::table('meeting_attendees')->where('meeting_id', $row->id)->pluck('user_id');
+                    $data['attendee_names'] = DB::table('users')->whereIn('id',$data['attendee_ids'])->pluck('name');
+                }
+            } else {
+                unset($data['email']);
+                if ($directory) $data['email'] = DB::table('users')->where('id',$row->user_id)->value('email');
+            }
         }
-        if ($resource === 'employees') $data['email'] = DB::table('users')->where('id',$row->user_id)->value('email');
         if (app(PermissionPolicy::class)->enabled() && !app(PermissionPolicy::class)->allows('financial.fields.view', $user)) {
             foreach (config("crm.resources.$resource.fields") as $key => $field) if ($field['type'] === 'money' && $key !== 'salary') unset($data[$key]);
             foreach (SensitiveFields::FINANCIAL as $key) unset($data[$key]);
@@ -300,7 +313,13 @@ class CrmService
                             ? $data[$field] !== $before->$field : $this->cents($data[$field]) !== $this->cents($before->$field))) app(PermissionPolicy::class)->authorize('deals.pricing.edit', $user);
                     }
                 }
-                if ($resource === 'employees' && array_key_exists('salary', $data) && (!$before || $this->cents($data['salary']) !== $this->cents($before->salary))) app(PermissionPolicy::class)->authorize('employees.salary.edit', $user);
+                if ($resource === 'employees' && array_key_exists('salary', $data)) {
+                    $previous = $before?->salary;
+                    $changed = $previous === null || $data['salary'] === null
+                        ? $previous !== $data['salary']
+                        : $this->cents($previous) !== $this->cents($data['salary']);
+                    if ($changed) app(PermissionPolicy::class)->authorize('employees.salary.edit', $user);
+                }
                 if ($resource === 'commissions' && $before && $data['status'] !== $before->status) app(PermissionPolicy::class)->authorize('commissions.'.($data['status'] === 'paid' ? 'pay' : 'approve'), $user);
                 if ($resource === 'users' && !$before) $data['authorization_scoped'] = true;
             }
@@ -322,7 +341,9 @@ class CrmService
             if ($resource === 'exhibitions' && $data['end_date'] < $data['start_date']) $this->invalid('end_date','End date must be on or after start date.');
             if ($resource === 'employees' && ($data['manager_id'] ?? null) == $data['user_id']) $this->invalid('manager_id','An employee cannot manage themselves.');
             if ($resource === 'booths') {
+                app(FloorPlans::class)->guardBoothScope($before, $data);
                 app(BoothFootprintPolicy::class)->validate($data, $before);
+                app(MetricFloorPlans::class)->guardPhysicalEdit($before, $data);
                 if ($this->cents($data['size_sqm']) <= 0) $this->invalid('size_sqm','Booth area must be greater than zero.');
                 if (DB::table('booths')->where('exhibition_id',$data['exhibition_id'])->where('name',$data['name'])->when($id,fn($q)=>$q->where('id','!=',$id))->exists()) $this->invalid('name','This booth code already exists in that exhibition.');
                 if ($before && $before->status !== 'available' && ($data['exhibition_id'] != $before->exhibition_id || $data['currency'] !== $before->currency)) $this->invalid('exhibition_id','A reserved or sold booth cannot change exhibition or currency.');
@@ -347,8 +368,9 @@ class CrmService
                 if ($this->cents($allocated)+$this->cents($data['amount']) > app(AccountingDebitNotes::class)->gross($deal->id)) $this->invalid('amount','Installments cannot exceed the deal amount.');
                 if ($id) {
                     if ($data['deal_id'] != $before->deal_id) $this->invalid('deal_id','An installment cannot be moved to another deal.');
-                    $paid = $this->decimal(app(WorkflowService::class)->scheduleReceived($id));
-                    if ($this->cents($data['amount']) < $this->cents($paid)) $this->invalid('amount','Amount cannot be less than received payments.');
+                    $workflow = app(WorkflowService::class);
+                    $applied = $workflow->scheduleReceived($id) + $workflow->scheduleCredit($id);
+                    if ($this->cents($data['amount']) < $applied) $this->invalid('amount','Amount cannot be less than net receipts and applied credit notes.');
                 }
             }
             if ($resource === 'payments') {
@@ -415,6 +437,7 @@ class CrmService
                 foreach ($attendees as $uid) DB::table('meeting_attendees')->insert(['meeting_id'=>$id,'user_id'=>$uid]);
             }
             $after = DB::table($resource)->find($id);
+            if ($resource === 'booths') app(MetricFloorPlans::class)->physicalInventoryChanged($before, $after, $user);
             if ($resource === 'payments') app(CommissionLedger::class)->receipt($after, $user->id);
             $this->audit($resource,$id,$before ? 'update' : 'create',$user->id,$before,$after);
             return $this->present($resource,$after,$user);

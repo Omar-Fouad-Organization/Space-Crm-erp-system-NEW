@@ -1,49 +1,50 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-// Phase 6.3 permits only removal of the exact redundant edit-dialog mount.
-// Every other byte of each locked business page/layout remains protected.
+// Operational QA. Pin every byte of the reviewed navigation, data bindings,
+// receipt register, empty states and contextual action repairs. Earlier source
+// rules continue to apply to pages untouched by this review.
+const operationalQa = {
+  "src/components/layout/Layout.tsx": "24f474e7a1ec17e4cbdb79057861349e7516d46163c779a3483f0d3855cc6404",
+  "src/pages/BoothDetail.tsx": "3ea3d037edc79c75946417e2a8c11f3e08a2f528ab5990adce024dd648b5d702",
+  "src/pages/BoothsPage.tsx": "8564fdf2b9dc1242026a6b5cb4975d324684997f437c6dc89694112e48fd0c72",
+  "src/pages/ClientDetails.tsx": "d1a068ad9088c31df5795d210b071fe745edde9678084498155c5468ade9de9e",
+  "src/pages/Clients.tsx": "21a92c9b9eb673815d814e09b62efe88e39c01b710f68c2748dee5fb70421fe0",
+  "src/pages/CommissionsPage.tsx": "28bee9a28ef69ade37be04692a80569d747f119a3e12c655f5158cc625a331fe",
+  "src/pages/Dashboard.tsx": "0b5ff78420ed303b54eef15a0b0207feb31eae1ce4f10355fcc36e978a578e54",
+  "src/pages/DealDetailPage.tsx": "b56cb1f4060af7828d0457fe0265be866d3c11eec88838be2f249d0e4fc955cb",
+  "src/pages/DealsPage.tsx": "c57e9e9a46cb209abf3cbf90865cc44466129403652ba3587df5791dc996c2a4",
+  "src/pages/Documents.tsx": "2044a2839a3a42ce346de10f10733e0f4e44adcf5529dff6a833533a1f802b15",
+  "src/pages/Exhibitors.tsx": "8784e01e33fe636ce5c90774c3c6d4795b23e6d06c7c9a2d19f67104ab2dea01",
+  "src/pages/ExpoDetail.tsx": "c16a01395fa51d7c68422423375bf845ab78310ed79b452e51b7329a10c433ec",
+  "src/pages/Expos.tsx": "0f666f40af7869bdeae04efd9f6ee20a91f5deb73f42b5ee58c23b083a906fed",
+  "src/pages/FinancePage.tsx": "99818bc0b9375aa183836a6f5cb9c576ad705065a8e29004f89e19cf3c0af5dd",
+  "src/pages/Meetings.tsx": "d0913a667ede35c2eb2210916edd8e12ca9dc3a95da2a9346ad6a453869bc002",
+  "src/pages/NotFound.tsx": "1cc7f39d530672f11ef5a329f043e76dbc3113572fc17213c0f9aa5c11adb338",
+  "src/pages/Payments.tsx": "21d89327be4f6761de763ce162a1aeaeda3eda066d7326496ccac000093db787",
+  "src/pages/Sponsorship.tsx": "31e1cf268d62886260062e68569a8e62c69d9ed3a284faeba7a239c5a9212e1b",
+  "src/pages/TasksPage.tsx": "efc10aba48d61b1a1ce44070cd5269132d0119b484503560c957272a88b8c077",
+  "src/pages/WorkspacePages.tsx": "21f306a1bfbabdbb2d871c9aa21a8e5c1a825a2ae85a095325754ce37d1fcc32",
+  "src/index.css": "4895fb37beef65ebd76a07755b7cb4ab5f7fffa4cce7eb8a8f332447d9b3e44b"
+};
 export function expectedPreservedSource(path, before) {
-  // Reviewed accounting correction: Cairo civil receipt dates only. All markup,
-  // classes, fields, dialogs, money calculations and UTC event timestamps stay locked.
-  if (path === 'src/pages/Payments.tsx') {
-    return before.replace("import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';",
-      "import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';\nimport {cairoDate} from '@/lib/accountingDate';")
-      .replace('paid_date:new Date().toISOString().slice(0,10)', 'paid_date:cairoDate()')
-      .replace('status.toLowerCase(),new Date().toISOString().slice(0,10)', 'status.toLowerCase(),cairoDate()');
-  }
-  // Stage 4 adds a native commission statement, explicit historical labels and reviewed financial command gates.
-  const stage4={"src/pages/FinancePage.tsx":"e03424581a2a3b4d422126de21c7de99a948c9218bfc070a0545263e6b28114c","src/pages/CommissionsPage.tsx":"6ce334fa1aeafc50035ec1f957e979b18d92dc5c3f85f00013bf601c2b4f1eb3","src/pages/DealDetailPage.tsx":"c8802f643eb324ae18ce5d2f0f327270678050abb4fa281e63dc703e52cd8e04","src/pages/DealsPage.tsx":"c952d25192ad31566b1ee91bee329a88669b032163f5fdc8c7bb6cb9012f4ab1"};
-  if(stage4[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage4[path],'Unreviewed commission integration source change');return current;}
-  // Reviewed exhibition changes: readiness navigation and permission-scoped registration counts; original classes and forecast inputs retained.
-  const stage1={"src/pages/Expos.tsx":"72af792ea244baac6906f2cd8fac543452528f759fc2e5ec7f2debb4e3aaaa8a","src/pages/ExpoDetail.tsx":"034186f5792ef0fb1498e49a63168e359c51a6d19200daa1d4af1b200148fe4f"};
-  if(stage1[path]){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),stage1[path],'Unreviewed exhibition navigation change');return current;}
-  // Phase 9 adds only authorized source navigation and capability-safe loading.
-  if(path==='src/pages/TasksPage.tsx'){const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');assert.equal(createHash('sha256').update(current).digest('hex'),'3d4df89222e89592f68e60879c46e479ab878f27a477fe38de848f37dd4efcc2','Unreviewed task integration change');return current;}
-  const phase8={"src/pages/Dashboard.tsx":"a57ea24d16b53896e1062d021b5000c6b196ceddaab2ff2aaa3826255a0ae2b7","src/pages/BoothDetail.tsx":"33b67ef316d492e642275f81e75a74b961c2b9f6038ed18f0fa243a1f60f4987","src/pages/ExpoDetail.tsx":"4438e4981aae8df131c0883ba9d75a7a5a91c7a98f7564267cb9d0eb4438b897","src/pages/Sponsorship.tsx":"90f51f1cdd3164935607f8403355cc47ae4632d9c8c5f9578dea84b3fcc30da0"};
-  if (phase8[path]) {
+  if(operationalQa[path]){
     const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');
-    assert.equal(createHash('sha256').update(current).digest('hex'),phase8[path],'Unreviewed commercial projection source change');
+    assert.equal(createHash('sha256').update(current).digest('hex'),operationalQa[path],'Unreviewed ERP source change: '+path);
     return current;
   }
-  // Reviewed functional correction: existing deal cards now bind server relations.
-  // Freeze this approved source; all other protected pages retain original byte checks.
-  if (path === 'src/pages/DealDetailPage.tsx') {
-    const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');
-    assert.equal(createHash('sha256').update(current).digest('hex'),'a9e4131f694b4e8b1908962839aee8da186f1cc371b912c6530d69beb507871d','Unreviewed deal layout/source change');
-    return current;
+  // User-requested floor-plan editor replaces only the legacy SVG and numeric placement form.
+  if (path === 'src/pages/WorkflowWorkspace.tsx') {
+    let expected="import FloorplanWorkspace from '@/components/floorplan/FloorplanWorkspace';\n"+before;
+    expected=expected.replace('<PhysicalFloorplan','<FloorplanWorkspace');
+    expected=expected.replace('                    exhibitions={list("exhibitions")}\n                  />','                    exhibitions={list("exhibitions")}\n                    onInventoryChange={load}\n                  />');
+    const start=expected.indexOf('                  <ActionForm\n                    title="Position Booth on Floor Plan"');
+    const end=expected.indexOf('                  <ActionForm\n                    title="Set Reservation Expiry"',start);
+    assert.ok(start>=0&&end>start,'Original floor-plan numeric form anchor');
+    expected=expected.slice(0,start)+expected.slice(end);
+    const tail=expected.indexOf('\nfunction PhysicalFloorplan(');assert.ok(tail>=0,'Original floor-plan SVG anchor');
+    return expected.slice(0,tail).trimEnd()+'\n';
   }
-  if (path === 'src/pages/ClientDetails.tsx') {
-    const current=fs.readFileSync(path,'utf8').replaceAll('\r\n','\n');
-    assert.equal(createHash('sha256').update(current).digest('hex'),'91797f68ecd39847c01e1726cd090dae1a49cc72787ce15d248b8608d5a2ee7a','Unreviewed client layout/source change');
-    return current;
-  }
-  if (path === 'src/pages/BoothsPage.tsx') {
-    // Only the reviewed currency projection changes; original markup remains frozen.
-    return before.replace("        <EditBoothDialog\n          isOpen={editDialogOpen}\n          onClose={() => setEditDialogOpen(false)}\n          onSuccess={loadBooths}\n          booth={selectedBooth}\n        />\n\n", '')
-      .replace("import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';", "import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';\nimport {moneyGroups,totalsLabel} from '@/lib/commercialViews';")
-      .replace("totalRevenue: booths.reduce((sum, booth) => sum + (booth.total_price || 0), 0)", "totalRevenue: moneyGroups(booths, 'total_price')")
-      .replace('{formatCurrency(stats.totalRevenue)}', "<span style={{display: 'block', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere'}}>{totalsLabel(stats.totalRevenue).replaceAll('\\u00a0', ' ')}</span>");
-  }
+
   return before;
 }

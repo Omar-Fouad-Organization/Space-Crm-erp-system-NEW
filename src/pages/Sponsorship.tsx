@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { SponsorDeliverables } from './SponsorDeliverables';
 import {moneyGroups,totalsLabel,moneyLabel} from '@/lib/commercialViews';
@@ -56,7 +57,9 @@ const Sponsorship = () => {
   const { formatAmount } = useCurrency();
   const [searchTerm, setSearchTerm] = useState("");
   const [tierFilter, setTierFilter] = useState("all-tiers");
-  const [expoFilter, setExpoFilter] = useState("all-expos");
+  const [query]=useSearchParams();
+  const [details,setDetails]=useState<any>(null);
+  const [expoFilter, setExpoFilter] = useState(query.get('exhibition')||'all-expos');
   const [statusFilter, setStatusFilter] = useState("all-status");
   const [packages, setPackages] = useState<any[]>([]);
   const [expos, setExpos] = useState<any[]>([]);
@@ -576,7 +579,7 @@ const Sponsorship = () => {
                   </div>
 
                   <div className="flex items-center justify-end">
-                    <DropdownMenu>
+                    <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="sm">
                           <MoreHorizontal className="h-4 w-4" />
@@ -584,7 +587,7 @@ const Sponsorship = () => {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                        <DropdownMenuItem>
+                        <DropdownMenuItem onClick={()=>setDetails(pkg)}>
                           <Eye className="h-4 w-4 mr-2" />
                           View Details
                         </DropdownMenuItem>
@@ -720,6 +723,16 @@ const Sponsorship = () => {
       )}
 
       {/* Create Package Dialog */}
+      <Dialog open={!!details} onOpenChange={open=>{if(!open)setDetails(null);}}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{details?.package_name}</DialogTitle></DialogHeader>
+          {details&&<><p>{details.expo_name} · {details.tier_level}</p>
+          <p>{moneyLabel(details.price_egp,details.currency)} · {details.status}</p>
+          <p>{details.benefits||'No benefits recorded.'}</p>
+          <p>Confirmed sponsors: {details.current_sponsors??'Not available'}</p>
+          {details.won_deals?.map(d=><p key={d.id}>{d.client_name} · {d.title}</p>)}</>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>

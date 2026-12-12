@@ -137,8 +137,8 @@ export const EditBoothDialog: React.FC<EditBoothDialogProps> = ({
       position: booth.position || '',
       booth_type: booth.booth_type || 'Standard',
       size_sqm: booth.size_sqm?.toString() || '',
-      width_m: booth.width_m?.toString() || '',
-      length_m: booth.length_m?.toString() || '',
+      width_m: (booth.footprint_width_m ?? booth.width_m)?.toString() || '',
+      length_m: (booth.footprint_depth_m ?? booth.length_m)?.toString() || '',
       height_m: booth.height_m?.toString() || '',
       status: booth.status || 'Available',
       base_price: boothEditPricing(booth, '', '', '').originalRate.toString(),
@@ -189,10 +189,10 @@ export const EditBoothDialog: React.FC<EditBoothDialogProps> = ({
 
   const dimensionalPolicy = exhibitions.find(expo => expo.id === formData.exhibition_id)?.booth_policy?.code === 'green_life_3x4_v1';
   const footprint = boothFootprint(formData.width_m, formData.length_m);
-  const footprintEdited = formData.width_m !== String(booth?.width_m ?? '') || formData.length_m !== String(booth?.length_m ?? '');
+  const footprintEdited = formData.width_m !== String(booth?.footprint_width_m ?? booth?.width_m ?? '') || formData.length_m !== String(booth?.footprint_depth_m ?? booth?.length_m ?? '');
   const canonicalFootprint = booth?.footprint_width_m != null;
-  const requiresFootprint = dimensionalPolicy && (canonicalFootprint || footprintEdited || Number(formData.size_sqm) !== booth?.size_sqm);
-  useEffect(() => { if (dimensionalPolicy && (canonicalFootprint || footprintEdited)) setFormData(prev => ({...prev, size_sqm: footprint.area})); }, [dimensionalPolicy, canonicalFootprint, footprintEdited, footprint.area]);
+  const requiresFootprint = canonicalFootprint || (dimensionalPolicy && (footprintEdited || Number(formData.size_sqm) !== booth?.size_sqm));
+  useEffect(() => { if (canonicalFootprint || (dimensionalPolicy && footprintEdited)) setFormData(prev => ({...prev, size_sqm: footprint.area})); }, [dimensionalPolicy, canonicalFootprint, footprintEdited, footprint.area]);
 
   const calculateTotalPrice = () => {
     return booth ? boothEditPricing(booth, formData.size_sqm, formData.base_price, formData.additional_costs).total : 0;
@@ -200,7 +200,7 @@ export const EditBoothDialog: React.FC<EditBoothDialogProps> = ({
 
   const validateForm = () => {
     const errors: string[] = [];
-    if (requiresFootprint && !footprint.compliant) errors.push(footprint.message);
+    if (requiresFootprint && (!footprint.area || (dimensionalPolicy && !footprint.compliant))) errors.push(dimensionalPolicy ? footprint.message : 'Provide positive physical dimensions with at most two decimal places.');
 
     // Only booth_code is required now (booth_number is optional)
     if (!formData.booth_code.trim()) errors.push('Booth code is required');
@@ -250,7 +250,7 @@ export const EditBoothDialog: React.FC<EditBoothDialogProps> = ({
         status: formData.status,
         currency: formData.currency,
         // Optional fields
-        hall: formData.hall.trim() || null,
+        hall: (canonicalFootprint || formData.hall === booth.hall ? formData.hall : formData.hall.trim()) || null,
         zone: formData.zone.trim() || null,
         aisle: formData.aisle.trim() || null,
         position: formData.position.trim() || null,
@@ -508,7 +508,7 @@ export const EditBoothDialog: React.FC<EditBoothDialogProps> = ({
                       <Input
                         id="size_sqm"
                         type="number"
-                        readOnly={dimensionalPolicy && (canonicalFootprint || footprintEdited)}
+                        readOnly={canonicalFootprint || (dimensionalPolicy && footprintEdited)}
                           value={formData.size_sqm}
                         onChange={(e) => handleInputChange('size_sqm', e.target.value)}
                         placeholder="100"

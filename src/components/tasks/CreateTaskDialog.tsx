@@ -56,36 +56,19 @@ type TaskFormValues = z.infer<typeof taskFormSchema>;
 
 interface CreateTaskDialogProps {
   initialData?: any;
+  draft?: {deal_id?:string;client_id?:string;exhibition_id?:string;title?:string};
   followup?: {meeting_id:number;exhibition_id:number;assignees:any[]};
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (data: CreateTaskForm) => Promise<boolean | void> | boolean | void;
 }
 
-// Mock data
-const mockUsers = [
-  { id: '1', full_name: 'Sarah Johnson', role: 'sales_executive' },
-  { id: '2', full_name: 'Mike Rodriguez', role: 'sales_manager' },
-  { id: '3', full_name: 'Lisa Chen', role: 'operations' },
-];
-
-const mockDeals = [
-  { id: '1', name: 'Tech Expo 2024 - Premium Booth A1', client: 'TechCorp Solutions' },
-  { id: '2', name: 'Healthcare Summit - Platinum Sponsorship', client: 'MedTech Industries' },
-];
-
-const mockClients = [
-  { id: '1', company_name: 'TechCorp Solutions' },
-  { id: '2', company_name: 'MedTech Industries' },
-  { id: '3', company_name: 'EcoSolutions Ltd' },
-];
-
-export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initialData, followup }: CreateTaskDialogProps) {
-  const exhibition=useExhibitionField(open,'task-exhibition',initialData);
+export default function CreateTaskDialog({ open, onOpenChange, onSubmit, draft, initialData, followup }: CreateTaskDialogProps) {
+  const exhibition=useExhibitionField(open,'task-exhibition',initialData||draft);
   const users=useRecordOptions('users',open&&!followup);
-  const mockUsers=followup?.assignees||users;
-  const mockClients=useRecordOptions('clients',open&&!followup);
-  const mockDeals=useRecordOptions('deals',open&&!followup);
+  const assignees=followup?.assignees||users;
+  const clients=useRecordOptions('clients',open&&!followup);
+  const deals=useRecordOptions('deals',open&&!followup);
   const form = useForm<TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
     defaultValues: {
@@ -99,7 +82,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initial
     },
   });
 
-  React.useEffect(()=>{if(open&&initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});},[open,initialData,form]);
+  React.useEffect(()=>{if(!open)return;if(initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});else form.reset({...form.formState.defaultValues,title:draft?.title||'',deal_id:draft?.deal_id||'',client_id:draft?.client_id||''},{keepDefaultValues:true});},[open,initialData,draft,form]);
 
   const handleSubmit = async (values: TaskFormValues) => {
     const taskData: CreateTaskForm = {
@@ -184,7 +167,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initial
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {mockUsers.map((user) => (
+                        {assignees.map((user) => (
                           <SelectItem key={user.id} value={user.id}>
                             <div>
                               <div className="font-medium">{user.full_name}</div>
@@ -241,7 +224,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initial
                       </FormControl>
                       <SelectContent>
                         <SelectItem value="">No deal selected</SelectItem>
-                        {mockDeals.map((deal) => (
+                        {deals.map((deal) => (
                           <SelectItem key={deal.id} value={deal.id}>
                             <div>
                               <div className="font-medium">{deal.name}</div>
@@ -273,7 +256,7 @@ export default function CreateTaskDialog({ open, onOpenChange, onSubmit, initial
                       </FormControl>
                       <SelectContent>
                         <SelectItem value="">No client selected</SelectItem>
-                        {mockClients.map((client) => (
+                        {clients.map((client) => (
                           <SelectItem key={client.id} value={client.id}>
                             {client.company_name}
                           </SelectItem>

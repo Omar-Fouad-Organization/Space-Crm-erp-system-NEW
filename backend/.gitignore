@@ -18,6 +18,11 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/test-artifacts/
+/storage/p13-http-progress.json
+/storage/p13-real-scanner.json
+/storage/*-test-tools.json
+/storage/*-browser-tools.json
 /vendor
 Homestead.json
 Homestead.yaml

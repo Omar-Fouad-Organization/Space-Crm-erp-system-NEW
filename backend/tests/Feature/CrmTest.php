@@ -184,6 +184,17 @@ class CrmTest extends TestCase
         }
         $this->getJson('/api/records/clients/'.$f['client']['id'])->assertOk()->assertJsonCount(1,'relations.deals');
     }
+    public function test_user_backlinks_include_their_own_employee_record_and_people_they_manage(): void
+    {
+        $peer=User::factory()->create(['role'=>'sales','status'=>'active']);
+        $basic=['department'=>'Sales','position'=>'Colleague','hire_date'=>'2026-01-01','status'=>'active','currency'=>'EGP'];
+        $own=$this->createRecord('employees',[...$basic,'name'=>'Team leader','user_id'=>$this->admin->id]);
+        $report=$this->createRecord('employees',[...$basic,'name'=>'Colleague','user_id'=>$peer->id,'manager_id'=>$this->admin->id]);
+        $rows=$this->getJson('/api/records/users/'.$this->admin->id)->assertOk()->json('relations.employees');
+        $this->assertEqualsCanonicalizing([$own['id'],$report['id']],array_column($rows,'id'));
+        $this->getJson('/api/records/users/'.$peer->id)->assertOk()->assertJsonCount(1,'relations.employees')
+            ->assertJsonPath('relations.employees.0.id',$report['id']);
+    }
     public function test_linked_client_cannot_differ_from_deal(): void
     {
         $f=$this->fixture(); $deal=$this->createRecord('deals',$f['payload']);

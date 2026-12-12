@@ -50,27 +50,16 @@ type TicketFormValues = z.infer<typeof ticketFormSchema>;
 
 interface CreateTicketDialogProps {
   initialData?: any;
+  draft?: {deal_id?:string;client_id?:string;exhibition_id?:string;title?:string};
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (data: CreateTicketForm) => Promise<boolean | void> | boolean | void;
 }
 
-// Mock data
-const mockClients = [
-  { id: '1', company_name: 'TechCorp Solutions' },
-  { id: '2', company_name: 'MedTech Industries' },
-  { id: '3', company_name: 'EcoSolutions Ltd' },
-];
-
-const mockDeals = [
-  { id: '1', name: 'Tech Expo 2024 - Premium Booth A1', client: 'TechCorp Solutions' },
-  { id: '2', name: 'Healthcare Summit - Platinum Sponsorship', client: 'MedTech Industries' },
-];
-
-export default function CreateTicketDialog({ open, onOpenChange, onSubmit, initialData }: CreateTicketDialogProps) {
-  const exhibition=useExhibitionField(open,'ticket-exhibition',initialData);
-  const mockClients=useRecordOptions('clients',open);
-  const mockDeals=useRecordOptions('deals',open);
+export default function CreateTicketDialog({ open, onOpenChange, onSubmit, draft, initialData }: CreateTicketDialogProps) {
+  const exhibition=useExhibitionField(open,'ticket-exhibition',initialData||draft);
+  const clients=useRecordOptions('clients',open);
+  const deals=useRecordOptions('deals',open);
   const form = useForm<TicketFormValues>({
     resolver: zodResolver(ticketFormSchema),
     defaultValues: {
@@ -83,7 +72,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit, initi
     },
   });
 
-  React.useEffect(()=>{if(open&&initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});},[open,initialData,form]);
+  React.useEffect(()=>{if(!open)return;if(initialData)form.reset({...initialData,...(initialData.due_date?{due_date:new Date(initialData.due_date+'T12:00:00')}: {})});else form.reset({...form.formState.defaultValues,title:draft?.title||'',deal_id:draft?.deal_id||'',client_id:draft?.client_id||''},{keepDefaultValues:true});},[open,initialData,draft,form]);
 
   const handleSubmit = async (values: TicketFormValues) => {
     const ticketData: CreateTicketForm = {
@@ -168,7 +157,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit, initi
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {mockClients.map((client) => (
+                        {clients.map((client) => (
                           <SelectItem key={client.id} value={client.id}>
                             {client.company_name}
                           </SelectItem>
@@ -194,7 +183,7 @@ export default function CreateTicketDialog({ open, onOpenChange, onSubmit, initi
                       </FormControl>
                       <SelectContent>
                         <SelectItem value="">No deal selected</SelectItem>
-                        {mockDeals.map((deal) => (
+                        {deals.map((deal) => (
                           <SelectItem key={deal.id} value={deal.id}>
                             <div>
                               <div className="font-medium">{deal.name}</div>

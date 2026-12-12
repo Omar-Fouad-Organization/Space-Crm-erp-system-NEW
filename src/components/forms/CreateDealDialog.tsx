@@ -1,6 +1,7 @@
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api} from '@/crm/api';
-import {dealPricingPreview} from '@/lib/commercialViews';
+import {useSearchParams} from 'react-router-dom';
+import {dealPricingPreview,moneyLabel} from '@/lib/commercialViews';
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,8 @@ interface Sponsorship {
   id: string;
   package_name: string;
   package_tier: string;
+  exhibition_id: string;
+  currency: string;
   base_price: number;
   benefits: string;
 }
@@ -61,7 +64,6 @@ const DEAL_TYPES = [
   { value: 'booth', label: 'Booth Deal' },
   { value: 'sponsorship', label: 'Sponsor Deal' },
   { value: 'sector_sponsor', label: 'Sector Sponsor Deal' },
-  { value: 'expo', label: 'Expo Deal' }
 ];
 
 const PAYMENT_METHODS = [
@@ -79,7 +81,8 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   exhibitions
 }) => {
   const { toast } = useToast();
-  const { formatAmount } = useCurrency();
+  const [query]=useSearchParams();
+  const {currency:defaultCurrency}=useCurrency();
   const { userId, userName, userEmail } = useUserTracking();
   const [loading, setLoading] = useState(false);
   const [cashPolicy, setCashPolicy] = useState<boolean|null>(null);
@@ -93,8 +96,8 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   const [activeTab, setActiveTab] = useState('basic');
 
   // Booth and Sponsorship data
-  const [booths, setBooths] = useState<Booth[]>([]);
-  const [sponsorships, setSponsorships] = useState<Sponsorship[]>([]);
+  const [boothOptions, setBooths] = useState<Booth[]>([]);
+  const [sponsorOptions, setSponsorships] = useState<Sponsorship[]>([]);
   const [loadingBooths, setLoadingBooths] = useState(false);
   const [loadingSponsorships, setLoadingSponsorships] = useState(false);
 
@@ -125,6 +128,11 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
     special_requirements: ''
   });
 
+  const booths=boothOptions.filter(b=>!formData.exhibition_id||b.exhibition_id===formData.exhibition_id);
+  const sponsorships=sponsorOptions.filter(p=>!formData.exhibition_id||p.exhibition_id===formData.exhibition_id);
+  const selectedPackage=formData.deal_type==='booth'?booths.find(b=>b.id===formData.package_id):sponsorships.find(p=>p.id===formData.package_id);
+  const formatAmount=(value:number)=>moneyLabel(value,selectedPackage?.currency||defaultCurrency);
+
   // Auto-calculate financial values
   useEffect(() => {
     if (cashPolicy === null) return;
@@ -152,10 +160,10 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   }, [formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, formData.payment_plan_type, cashPolicy]);
 
   // Load booth data directly from Booths page using boothService
-  const loadBooths = async()=>{setLoadingBooths(true);try{const rows=await boothService.getAll();setBooths(rows.filter(b=>(!formData.exhibition_id||b.exhibition_id===formData.exhibition_id)&&b.status==='Available'));}catch(error){toast({title:'Booths unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingBooths(false);}};
+  const loadBooths = async()=>{setLoadingBooths(true);try{const rows=await boothService.getAll();setBooths(rows.filter(b=>b.status==='Available'));}catch(error){toast({title:'Booths unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingBooths(false);}};
 
   // Load sponsorship data
-  const loadSponsorships = async()=>{setLoadingSponsorships(true);try{const rows=await apiAll('sponsorship_packages');setSponsorships(rows.filter(p=>!formData.exhibition_id||p.exhibition_id===formData.exhibition_id).map(p=>({...p,id:p.id,package_name:p.name,price_egp:p.price,price:p.price,base_price:p.price,total_price:p.price,description:p.description||''})) as any);}catch(error){toast({title:'Packages unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingSponsorships(false);}};
+  const loadSponsorships = async()=>{setLoadingSponsorships(true);try{const rows=await apiAll('sponsorship_packages');setSponsorships(rows.map(p=>({...p,id:p.id,package_name:p.name,package_tier:p.tier,price_egp:p.price,price:p.price,base_price:p.price,total_price:p.price,description:p.description||''})) as any);}catch(error){toast({title:'Packages unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingSponsorships(false);}};
 
   // Handle deal type change
   const handleDealTypeChange = (dealType: string) => {
@@ -172,10 +180,8 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
 
     // Auto-load appropriate data based on deal type
     if (dealType === 'booth') {
-      console.log('🏢 AUTO-LOAD: Loading booths for booth deal type');
       loadBooths(); // Load all available booths, filter by exhibition later
     } else if (dealType === 'sponsorship' || dealType === 'sector_sponsor') {
-      console.log('🎯 AUTO-LOAD: Loading sponsorships for sponsor deal type');
       loadSponsorships();
     }
   };
@@ -191,17 +197,18 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         const totalPrice = selectedBooth.total_price || selectedBooth.base_price || 0;
         setFormData(prev => ({
           ...prev,
+          exhibition_id: selectedBooth.exhibition_id||'',
           base_price: totalPrice.toString(),
           description: `${selectedBooth.booth_code || selectedBooth.booth_number} - ${selectedBooth.size_sqm}sqm - ${selectedBooth.booth_type || 'Standard'}`
         }));
-        console.log('🏢 Booth selected:', selectedBooth.booth_code, 'Price:', totalPrice);
       }
     } else if (formData.deal_type === 'sponsorship' || formData.deal_type === 'sector_sponsor') {
       const selectedSponsorship = sponsorships.find(s => s.id === packageId);
       if (selectedSponsorship) {
         setFormData(prev => ({
           ...prev,
-          base_price: selectedSponsorship.base_price.toString(),
+          exhibition_id: selectedSponsorship.exhibition_id,
+          base_price: selectedSponsorship.base_price?.toString()||'',
           description: `${selectedSponsorship.package_name} - ${selectedSponsorship.package_tier}`
         }));
       }
@@ -216,15 +223,25 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   // Handle exhibition selection
   const handleExhibitionSelect = (exhibitionId: string) => {
     const actualId = exhibitionId === 'none' ? '' : exhibitionId;
-    setFormData(prev => ({ ...prev, exhibition_id: actualId }));
-
-    // If booth deal type is selected, reload booths for new exhibition
-    if (formData.deal_type === 'booth' && actualId) {
-      console.log('🏢 Exhibition selected, reloading all booths (will filter by exhibition)');
-      // Use the main loadBooths function which uses boothService
-      loadBooths();
-    }
+    setFormData(prev=>({...prev,exhibition_id:actualId,package_id:'',base_price:''}));
   };
+
+  useEffect(()=>{
+    if(!isOpen)return;
+    const event=query.get('exhibition')||'',booth=query.get('booth')||'',client=query.get('client')||'';
+    if(!event&&!client&&!booth)return;
+    setFormData(prev=>({...prev,client_id:client,exhibition_id:event,deal_type:event?'booth':'',package_id:'',base_price:''}));
+    if(event)void loadBooths();
+  },[isOpen]);
+  const pendingBooth=React.useRef('');
+  useEffect(()=>{
+    const id=query.get('booth');
+    if(!isOpen){pendingBooth.current='';return;}
+    if(id&&pendingBooth.current!==id&&formData.deal_type==='booth'&&booths.some(b=>b.id===id)){
+      pendingBooth.current=id;
+      handlePackageSelect(id);
+    }
+  },[isOpen,boothOptions,formData.deal_type,formData.exhibition_id]);
 
   // Add installment
   const addInstallment = () => {
@@ -247,7 +264,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
 
   // Update installment
   const updateInstallment = (index: number, field: keyof Installment, value: string) => {
-    console.log('💰 Updating installment:', { index, field, value });
     setFormData(prev => {
       const updatedInstallments = [...prev.installments];
       updatedInstallments[index] = { ...updatedInstallments[index], [field]: value };
@@ -258,11 +274,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         const percentage = parseFloat(value) || 0;
         const calculatedAmount = ((totalAmount * percentage) / 100).toFixed(2);
         updatedInstallments[index].amount = calculatedAmount;
-        console.log('🧮 Percentage calculation:', {
-          totalAmount,
-          percentage,
-          calculatedAmount
-        });
       }
 
       return { ...prev, installments: updatedInstallments };
@@ -277,7 +288,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
       return;
     }
 
-    console.log('🚀 ENHANCED: Form submitted');
 
     // Validation
     if (!formData.title.trim()) {
@@ -311,42 +321,13 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
 
     try {
       const dealValue = parseFloat(formData.total_amount) || parseFloat(formData.base_price) || 0;
-      const currentUserId = userId || 'demo-user';
-      const currentUserName = userName || userEmail || 'Demo User';
-
-      // CRITICAL: Validate exhibition_id to prevent 409 foreign key errors
-      console.log('🔍 EXHIBITION VALIDATION:', {
-        formData_exhibition_id: formData.exhibition_id,
-        exhibitions_count: exhibitions?.length || 0,
-        exhibitions_ids: exhibitions?.map(e => e.id) || []
-      });
-
-      let validExhibitionId = null;
-      if (formData.exhibition_id && formData.exhibition_id.trim() !== '') {
-        // Check if exhibitions array is available
-        if (!exhibitions || exhibitions.length === 0) {
-          console.log('⚠️ No exhibitions available, setting exhibition_id to null');
-          validExhibitionId = null;
-        } else {
-          const exhibitionExists = exhibitions.some(exp => exp.id === formData.exhibition_id);
-          if (exhibitionExists) {
-            validExhibitionId = formData.exhibition_id;
-            console.log('✅ Valid exhibition_id found:', validExhibitionId);
-          } else {
-            console.log('❌ Invalid exhibition_id, setting to null:', formData.exhibition_id);
-            console.log('Available exhibitions:', exhibitions.map(e => ({ id: e.id, name: e.name })));
-            validExhibitionId = null;
-            toast({
-              title: "Invalid Exhibition",
-              description: "Selected exhibition not found. Deal will be created without exhibition.",
-              variant: "destructive",
-            });
-          }
-        }
-      } else {
-        console.log('📝 No exhibition_id provided, setting to null');
-        validExhibitionId = null;
-      }
+      if(!userId)throw new Error('Sign in again before saving this deal.');
+      const currentUserId=userId;
+      const currentUserName=userName||userEmail||userId;
+      const validExhibitionId=formData.exhibition_id;
+      if (!exhibitions.some(e=>e.id===validExhibitionId)) throw new Error('Select an available exhibition.');
+      if(!selectedPackage||selectedPackage.exhibition_id!==validExhibitionId||!selectedPackage.currency)
+        throw new Error('Select an available booth or sponsorship package for this exhibition.');
 
       const dealData = {
         title: formData.title.trim(),
@@ -354,6 +335,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         client_id: formData.client_id,
         exhibition_id: validExhibitionId, // Use validated exhibition_id
         deal_type: formData.deal_type,
+        currency: selectedPackage.currency,
         package_id: formData.package_id || null,
         deal_value: dealValue,
         base_price: parseFloat(formData.base_price) || 0,
@@ -395,86 +377,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         throw new Error(`Invalid client_id: ${dealData.client_id}. Client not found.`);
       }
 
-      console.log('✅ All validations passed - client and exhibition IDs are valid');
-
-      console.log('💾 ENHANCED: Creating deal with validated data:', {
-        title: dealData.title,
-        client_id: dealData.client_id,
-        exhibition_id: dealData.exhibition_id,
-        deal_type: dealData.deal_type,
-        deal_value: dealData.deal_value,
-        base_price: dealData.base_price,
-        total_amount: dealData.total_amount,
-        package_id: dealData.package_id
-      });
-
-      console.log('Creating deal with validated exhibition relationship:', {
-        title: dealData.title,
-        client_id: dealData.client_id,
-        exhibition_id: dealData.exhibition_id,
-        deal_type: dealData.deal_type,
-        deal_value: dealData.deal_value
-      });
-
-      const result={data:await dealService.create(dealData)};
-      console.log('✅ ENHANCED: Deal created successfully:', result.data);
-
-      // Create payment schedules if installments are configured
-      if (formData.payment_plan_type === 'installments' && formData.installments.length > 0) {
-        try {
-          console.log('💰 Creating payment schedules for installments...');
-          const { paymentScheduleService } = await import('@/services/supabaseService');
-
-          // Create payment schedules from installments
-          await paymentScheduleService.create(result.data.id, dealData, formData.installments);
-
-          console.log('✅ Payment schedules created successfully');
-          toast({
-            title: "Payment Schedules Created",
-            description: `${formData.installments.length} payment schedules created for installment plan`,
-          });
-        } catch (scheduleError) {
-          console.error('❌ Error creating payment schedules:', scheduleError);
-          toast({
-            title: "Payment Schedule Warning",
-            description: "Deal created but payment schedules failed. You can create them manually.",
-            variant: "destructive",
-          });
-        }
-      }
-
-      // Create commission schedules if commission is configured
-      if (formData.commission_percentage && parseFloat(formData.commission_percentage) > 0) {
-        try {
-          console.log('💰 Creating commission schedules for deal...');
-          const { commissionService } = await import('@/services/supabaseService');
-
-          // Prepare enhanced form data with user information
-          const enhancedFormData = {
-            ...formData,
-            created_by: currentUserId,
-            created_by_name: currentUserName,
-            sales_person_id: currentUserId,
-            sales_person_name: currentUserName
-          };
-
-          // Create commission schedules based on payment plan
-          await commissionService.createFromDeal(result.data.id, dealData, enhancedFormData);
-
-          console.log('✅ Commission schedules created successfully');
-          toast({
-            title: "Commission Schedules Created",
-            description: `Commission schedules created for ${formData.commission_percentage}% commission`,
-          });
-        } catch (commissionError) {
-          console.error('❌ Error creating commission schedules:', commissionError);
-          toast({
-            title: "Commission Schedule Warning",
-            description: "Deal created but commission schedules failed. You can create them manually.",
-            variant: "destructive",
-          });
-        }
-      }
+      await dealService.create(dealData);
 
       toast({
         title: "Deal Created Successfully!",
@@ -515,25 +418,9 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
       onClose();
 
     } catch (error: any) {
-      console.error('❌ DEAL CREATION ERROR:', {
-        error,
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-        status: error?.status,
-        formData: {
-          title: formData.title,
-          client_id: formData.client_id,
-          deal_type: formData.deal_type,
-          base_price: formData.base_price,
-          total_amount: formData.total_amount
-        }
-      });
-
       toast({
         title: "Deal Creation Failed",
-        description: `Error: ${error?.message || 'Unknown error'}. Check console for details.`,
+        description: `Error: ${error?.message || 'Unknown error'}`,
         variant: "destructive",
       });
 
@@ -558,7 +445,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
           {/* User Info Bar */}
           <div className="flex items-center space-x-2 text-sm text-gray-600 bg-gray-50 p-2 rounded">
             <User className="h-4 w-4" />
-            <span>Created by: {userName || userEmail || 'Demo User'}</span>
+            <span>Created by: {userName || userEmail || 'Signed-in user'}</span>
           </div>
         </DialogHeader>
 
@@ -645,7 +532,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                               <Button
                                 type="button"
                                 onClick={() => {
-                                  console.log('🔄 MANUAL RELOAD: User clicked Load Booths button');
                                   loadBooths(); // Use the updated loadBooths function
                                 }}
                                 disabled={loadingBooths}
@@ -714,7 +600,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                                   <div>
                                     <div className="font-medium">{booth.booth_code || booth.booth_number}</div>
                                     <div className="text-xs text-muted-foreground">
-                                      {booth.size_sqm}sqm • {booth.booth_type || 'Standard'} • {formatAmount(booth.total_price || booth.base_price)}
+                                      {booth.size_sqm}sqm • {booth.booth_type || 'Standard'} • {moneyLabel(booth.total_price ?? booth.base_price,booth.currency)}
                                     </div>
                                   </div>
                                 </div>
@@ -727,7 +613,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                                   <div>
                                     <div className="font-medium">{sponsorship.package_name}</div>
                                     <div className="text-xs text-muted-foreground">
-                                      {sponsorship.package_tier} • {formatAmount(sponsorship.base_price)}
+                                      {sponsorship.package_tier} • {moneyLabel(sponsorship.base_price,sponsorship.currency)}
                                     </div>
                                   </div>
                                 </div>
@@ -765,14 +651,14 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                     {/* Exhibition Selection */}
                     <div>
                       <Label>
-                        Exhibition (Optional)
+                        Exhibition *
                       </Label>
                       <Select value={formData.exhibition_id || 'none'} onValueChange={handleExhibitionSelect}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select an exhibition" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="none">No Exhibition</SelectItem>
+                          <SelectItem value="none">Choose an exhibition</SelectItem>
                           {exhibitions.map((exhibition) => (
                             <SelectItem key={exhibition.id} value={exhibition.id}>
                               <div className="flex items-center justify-between w-full">
@@ -1129,7 +1015,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                             <div>Value: {formData.total_amount ? formatAmount(parseFloat(formData.total_amount)) : 'Not calculated'}</div>
                             <div>Payment: {formData.payment_plan_type === 'full_payment' ? 'Full Payment' : `${formData.installments.length} Installments`}</div>
                             <div>Method: {PAYMENT_METHODS.find(pm => pm.value === formData.payment_method)?.label || 'Not selected'}</div>
-                            <div>Created by: {userName || userEmail || 'Demo User'}</div>
+                            <div>Created by: {userName || userEmail || 'Signed-in user'}</div>
                           </div>
                         </div>
                       </CardContent>

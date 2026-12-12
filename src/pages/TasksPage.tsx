@@ -1,3 +1,4 @@
+import {useAuth} from '@/contexts/AuthContext';
 import {Link,useSearchParams} from 'react-router-dom';
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
 import {useQuickCreate} from '@/hooks/useQuickCreate';
@@ -132,7 +133,16 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [showCreateTaskDialog, setShowCreateTaskDialog] = useState(false);
-  useQuickCreate(()=>setShowCreateTaskDialog(true));
+  const {can}=useAuth();
+  const [draft,setDraft]=useState<any>(null);
+  useQuickCreate(()=>{
+    const ticket=initialTab==='tickets';
+    if(!can(ticket?'tickets.create':'tasks.create'))return;
+    setDraft({deal_id:taskQuery.get('deal')||'',client_id:taskQuery.get('client')||'',exhibition_id:taskQuery.get('exhibition')||'',
+      title:taskQuery.has('setup')?'Set up booth '+taskQuery.get('setup'):''});
+    if(ticket){setEditingTicket(null);setShowCreateTicketDialog(true);}
+    else {setEditingTask(null);setShowCreateTaskDialog(true);}
+  });
   const [showCreateTicketDialog, setShowCreateTicketDialog] = useState(false);
 
   React.useEffect(()=>{apiMetadata().then(m=>Promise.all(['tasks','tickets'].map(r=>m.resources[r]?apiAll(r):Promise.resolve([])))).then(([tasks,tickets])=>{setTasks(tasks);setTickets(tickets);}).catch(error=>toast({title:'Unable to load tasks',description:error.message,variant:'destructive'}));},[]);
@@ -186,11 +196,11 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
           <p className="text-crm-secondary-text">Manage internal tasks and client support tickets</p>
         </div>
         <div className="flex items-center space-x-3">
-          <Button onClick={() => {setEditingTask(null);setShowCreateTaskDialog(true);}} variant="outline">
+          <Button disabled={!can('tasks.create')} onClick={() => {setDraft(null);setEditingTask(null);setShowCreateTaskDialog(true);}} variant="outline">
             <Plus className="h-4 w-4 mr-2" />
             Create Task
           </Button>
-          <Button onClick={() => {setEditingTicket(null);setShowCreateTicketDialog(true);}} className="crm-button-primary">
+          <Button disabled={!can('tickets.create')} onClick={() => {setDraft(null);setEditingTicket(null);setShowCreateTicketDialog(true);}} className="crm-button-primary">
             <Plus className="h-4 w-4 mr-2" />
             Create Ticket
           </Button>
@@ -358,7 +368,7 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="sm">
                               <MoreHorizontal className="h-4 w-4" />
@@ -516,7 +526,7 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="sm">
                               <MoreHorizontal className="h-4 w-4" />
@@ -558,7 +568,7 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
       {/* Create Dialogs */}
       <CreateTaskDialog
         key={editingTask?.id||'new-task'}
-        initialData={editingTask}
+        initialData={editingTask} draft={draft}
         open={showCreateTaskDialog}
         onOpenChange={setShowCreateTaskDialog}
         onSubmit={handleCreateTask}
@@ -566,7 +576,7 @@ export default function TasksPage({initialTab='tasks'}:{initialTab?:string}) {
 
       <CreateTicketDialog
         key={editingTicket?.id||'new-ticket'}
-        initialData={editingTicket}
+        initialData={editingTicket} draft={draft}
         open={showCreateTicketDialog}
         onOpenChange={setShowCreateTicketDialog}
         onSubmit={handleCreateTicket}
