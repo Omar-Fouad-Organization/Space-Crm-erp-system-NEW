@@ -148,6 +148,10 @@ Route::prefix('api')->group(function () {
         Route::get('workspace/cash-movements',[$workspace,'cashMovements']);Route::get('workspace/backup-status',[$workspace,'backupStatus']);Route::post('workspace/backup',[$workspace,'backup'])->middleware('throttle:2,1,crm-backup');
         Route::post('workspace/floorplan/unpublish',[$workspace,'unpublishFloorPlan']);Route::post('workspace/floorplan/publish',[$workspace,'publishFloorPlan']);Route::get('workspace/floorplan/plan',[$workspace,'readFloorPlan']);Route::put('workspace/floorplan/plan',[$workspace,'saveFloorPlan']);Route::post('workspace/floorplan/background',[$workspace,'uploadFloorPlan'])->middleware('throttle:10,1,floorplan-upload');Route::get('workspace/floorplan/plan/{plan}/background',[$workspace,'floorPlanBackground'])->whereNumber('plan');
         Route::get('workspace/floorplan',[$workspace,'floorplan']);Route::put('workspace/floorplan',[$workspace,'layout']);
+        Route::get('workspace/floorplan/halls',[$workspace,'floorPlanHalls']);
+        Route::post('workspace/floorplan/hall',[$workspace,'configureFloorPlanHall']);
+        Route::put('workspace/floorplan/metric',[$workspace,'saveMetricFloorPlan']);
+        Route::get('workspace/floorplan/plan/{plan}/legacy-background',[$workspace,'legacyFloorPlanBackground'])->whereNumber('plan');
         Route::get('workspace/finance',[$workspace,'finance']);
         Route::get('workspace/requests',[$workspace,'requests']);Route::post('workspace/requests',[$workspace,'request']);Route::post('workspace/requests/{id}/review',[$workspace,'review']);
         Route::get('workspace/collections',[$workspace,'collections']);Route::post('workspace/collection-notes',[$workspace,'collectionNote']);

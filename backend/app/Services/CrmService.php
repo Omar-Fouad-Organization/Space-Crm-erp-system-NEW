@@ -324,6 +324,7 @@ class CrmService
             if ($resource === 'booths') {
                 app(FloorPlans::class)->guardBoothScope($before, $data);
                 app(BoothFootprintPolicy::class)->validate($data, $before);
+                app(MetricFloorPlans::class)->guardPhysicalEdit($before, $data);
                 if ($this->cents($data['size_sqm']) <= 0) $this->invalid('size_sqm','Booth area must be greater than zero.');
                 if (DB::table('booths')->where('exhibition_id',$data['exhibition_id'])->where('name',$data['name'])->when($id,fn($q)=>$q->where('id','!=',$id))->exists()) $this->invalid('name','This booth code already exists in that exhibition.');
                 if ($before && $before->status !== 'available' && ($data['exhibition_id'] != $before->exhibition_id || $data['currency'] !== $before->currency)) $this->invalid('exhibition_id','A reserved or sold booth cannot change exhibition or currency.');
@@ -416,6 +417,7 @@ class CrmService
                 foreach ($attendees as $uid) DB::table('meeting_attendees')->insert(['meeting_id'=>$id,'user_id'=>$uid]);
             }
             $after = DB::table($resource)->find($id);
+            if ($resource === 'booths') app(MetricFloorPlans::class)->physicalInventoryChanged($before, $after, $user);
             if ($resource === 'payments') app(CommissionLedger::class)->receipt($after, $user->id);
             $this->audit($resource,$id,$before ? 'update' : 'create',$user->id,$before,$after);
             return $this->present($resource,$after,$user);

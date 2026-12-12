@@ -8,6 +8,7 @@ export function expectedPreservedSource(path, before) {
   if (path === 'src/pages/WorkflowWorkspace.tsx') {
     let expected="import FloorplanWorkspace from '@/components/floorplan/FloorplanWorkspace';\n"+before;
     expected=expected.replace('<PhysicalFloorplan','<FloorplanWorkspace');
+    expected=expected.replace('                    exhibitions={list("exhibitions")}\n                  />','                    exhibitions={list("exhibitions")}\n                    onInventoryChange={load}\n                  />');
     const start=expected.indexOf('                  <ActionForm\n                    title="Position Booth on Floor Plan"');
     const end=expected.indexOf('                  <ActionForm\n                    title="Set Reservation Expiry"',start);
     assert.ok(start>=0&&end>start,'Original floor-plan numeric form anchor');

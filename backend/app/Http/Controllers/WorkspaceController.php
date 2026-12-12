@@ -805,6 +805,7 @@ class WorkspaceController extends Controller
         $this->crm->authorize("booths", $r->user());
         return [
             "data" => DB::table("booth_layouts")
+                ->whereNull('archived_floor_plan_id')
                 ->whereIn(
                     "booth_id",
                     $this->access->query("booths", $r->user())->pluck("id"),
@@ -837,6 +838,10 @@ class WorkspaceController extends Controller
     public function saveFloorPlan(Request $r,\App\Services\FloorPlans $s){return $s->save($r->all(),$r->user());}
     public function uploadFloorPlan(Request $r,\App\Services\FloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer','hall'=>'nullable|string|max:100','expected_version'=>'required|integer|min:0','file'=>'required|file']);return $s->upload($v['exhibition_id'],$v['hall']??'',$v['expected_version'],$r->file('file'),$r->user());}
     public function floorPlanBackground(Request $r,int $plan,\App\Services\FloorPlans $s){return $s->background($plan,$r->user());}
+    public function legacyFloorPlanBackground(Request $r,int $plan,\App\Services\FloorPlans $s){return $s->legacyBackground($plan,$r->user());}
+    public function floorPlanHalls(Request $r,\App\Services\MetricFloorPlans $s){$v=$r->validate(['exhibition_id'=>'required|integer']);return response()->json($s->halls($v['exhibition_id'],$r->user()))->header('Cache-Control','private, no-store');}
+    public function configureFloorPlanHall(Request $r,\App\Services\MetricFloorPlans $s){return $s->configure($r->all(),$r->user());}
+    public function saveMetricFloorPlan(Request $r,\App\Services\MetricFloorPlans $s){return $s->save($r->all(),$r->user());}
 
     public function accessSettings(Request $r)
     {

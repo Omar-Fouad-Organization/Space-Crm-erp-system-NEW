@@ -652,6 +652,7 @@ export default function WorkflowWorkspace() {
                     booths={list("booths")}
                     layouts={rows}
                     exhibitions={list("exhibitions")}
+                    onInventoryChange={load}
                   />
                   {list("exhibitions").map((expo) => (
                     <div key={expo.id} className="space-y-4 mb-6">
