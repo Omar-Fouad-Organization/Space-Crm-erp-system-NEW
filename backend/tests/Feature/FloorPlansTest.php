@@ -34,4 +34,18 @@ class FloorPlansTest extends TestCase {
   $this->assertDatabaseHas('booths',['id'=>$id,'hall'=>'Other hall','exhibition_id'=>$other,'price'=>$before->price,'size_sqm'=>$before->size_sqm,'status'=>'available']);$this->assertDatabaseMissing('booth_layouts',['booth_id'=>$id]);$this->assertDatabaseCount('accounting_outbox',0);
  }
 
+ public function test_case_and_trailing_space_halls_are_exact_http_scopes_and_never_delete_each_others_positions():void {
+  Storage::fake('local');$f=$this->fixture();$source=(array)DB::table('booths')->find($this->booth($f));unset($source['id']);$halls=['A','a','A ','القاعة الرئيسية'];$ids=[];$plans=[];
+  foreach($halls as$i=>$hall){$row=[...$source,'name'=>'Synthetic exact hall '.($i+1),'hall'=>$hall,'status'=>'available'];$ids[$i]=DB::table('booths')->insertGetId($row);$response=$this->putJson('/api/workspace/floorplan/plan',$this->payload($f,[$this->rect($ids[$i])],['hall'=>$hall]))->assertOk()->assertJsonPath('plan.hall',$hall)->assertJsonPath('plan.revision',1)->assertJsonCount(1,'data');$plans[$i]=$response->json('plan.id');}
+  $this->assertCount(4,array_unique($plans));$this->assertDatabaseCount('floor_plans',4);$this->assertDatabaseCount('booth_layouts',4);
+  foreach($halls as$i=>$hall)$this->getJson('/api/workspace/floorplan/plan?exhibition_id='.$source['exhibition_id'].'&hall='.rawurlencode($hall))->assertOk()->assertJsonPath('plan.hall',$hall)->assertJsonPath('data.0.booth_id',$ids[$i])->assertJsonCount(1,'data');
+  $this->putJson('/api/workspace/floorplan/plan',$this->payload($f,[$this->rect($ids[1],200)],['hall'=>'a','expected_version'=>1]))->assertOk()->assertJsonPath('plan.revision',2);
+  $this->putJson('/api/workspace/floorplan/plan',$this->payload($f,[],['hall'=>'a','expected_version'=>1]))->assertConflict();
+  $this->assertDatabaseHas('booth_layouts',['booth_id'=>$ids[0],'x'=>20]);$this->assertDatabaseHas('booth_layouts',['booth_id'=>$ids[1],'x'=>200]);$this->assertDatabaseHas('booth_layouts',['booth_id'=>$ids[2],'x'=>20]);
+  $this->post('/api/workspace/floorplan/background',['exhibition_id'=>$source['exhibition_id'],'hall'=>'A ','expected_version'=>1,'file'=>UploadedFile::fake()->image('synthetic-exact-hall.png',300,200)])->assertOk()->assertJsonPath('plan.hall','A ')->assertJsonPath('plan.id',$plans[2])->assertJsonPath('plan.revision',2);
+  config(['floorplan.public_enabled'=>true]);$this->postJson('/api/workspace/floorplan/publish',['exhibition_id'=>$source['exhibition_id'],'hall'=>'A ','expected_version'=>2,'confirm_publication'=>true])->assertOk();
+  $this->getJson('/api/public/floorplans')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.hall','A ')->assertJsonCount(1,'data.0.booths')->assertJsonPath('data.0.booths.0.id',$ids[2]);
+  $this->getJson('/api/workspace/floorplan/plan?exhibition_id='.$source['exhibition_id'].'&hall=A')->assertOk()->assertJsonPath('plan.revision',1)->assertJsonPath('plan.published_revision',null);$this->assertDatabaseCount('accounting_outbox',0);
+ }
+
 }
