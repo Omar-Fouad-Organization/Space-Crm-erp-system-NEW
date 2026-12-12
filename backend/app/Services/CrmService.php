@@ -322,6 +322,7 @@ class CrmService
             if ($resource === 'exhibitions' && $data['end_date'] < $data['start_date']) $this->invalid('end_date','End date must be on or after start date.');
             if ($resource === 'employees' && ($data['manager_id'] ?? null) == $data['user_id']) $this->invalid('manager_id','An employee cannot manage themselves.');
             if ($resource === 'booths') {
+                app(FloorPlans::class)->guardBoothScope($before, $data);
                 app(BoothFootprintPolicy::class)->validate($data, $before);
                 if ($this->cents($data['size_sqm']) <= 0) $this->invalid('size_sqm','Booth area must be greater than zero.');
                 if (DB::table('booths')->where('exhibition_id',$data['exhibition_id'])->where('name',$data['name'])->when($id,fn($q)=>$q->where('id','!=',$id))->exists()) $this->invalid('name','This booth code already exists in that exhibition.');

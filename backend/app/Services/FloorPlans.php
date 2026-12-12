@@ -4,6 +4,13 @@ use Illuminate\Support\Facades\{DB,Storage,Validator};
 use Illuminate\Http\UploadedFile;
 /** Drawing coordinates never alter booth inventory, dimensions, allocation or money. */
 class FloorPlans {
+ /** Called with the original booth row locked by CrmService. Geometry must be explicitly removed before changing its plan scope. */
+ public function guardBoothScope(?object $before,array $data):void {
+  if(!$before)return;
+  $eventChanged=(int)$before->exhibition_id!==(int)($data['exhibition_id']??$before->exhibition_id);
+  $oldHall=(string)($before->hall??'');$newHall=array_key_exists('hall',$data)?(string)($data['hall']??''):$oldHall;
+  if(($eventChanged||$oldHall!==$newHall)&&DB::table('booth_layouts')->where('booth_id',$before->id)->exists())throw \Illuminate\Validation\ValidationException::withMessages([$eventChanged?'exhibition_id':'hall'=>'Unplace this booth from its saved floor plan before changing exhibition or hall. Existing positions and commercial records have been preserved.']);
+ }
  private function scope(int $exhibition,string $hall,object $actor,bool $write=false):void {
   $crm=app(CrmService::class);$write?$crm->operation('booths','layout.edit',$actor):$crm->authorize('booths',$actor);
   abort_unless(app(RecordAccess::class)->query('exhibitions',$actor)->where('id',$exhibition)->exists(),404);
