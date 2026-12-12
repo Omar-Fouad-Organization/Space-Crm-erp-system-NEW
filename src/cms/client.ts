@@ -5,7 +5,7 @@ export interface CmsEvent {kind:'start'|'finish';operation:string;request_id:num
 export const cmsSections:Record<string,{title:string;family:string;resource?:string}>={
   overview:{title:'Website Overview',family:'website'},content:{title:'Page Content',family:'content',resource:'content'},
   settings:{title:'Site Settings',family:'settings',resource:'settings'},seo:{title:'SEO Settings',family:'seo',resource:'seo'},
-  logo:{title:'Logo & Favicon',family:'branding',resource:'branding'},design:{title:'Design & Branding',family:'branding',resource:'branding'},
+  logo:{title:'Logos & Favicon',family:'branding',resource:'branding'},design:{title:'Design & Branding',family:'branding',resource:'branding'},
   photos:{title:'Photos & Media',family:'media',resource:'media'},packages:{title:'Exhibitor & Sponsor Packages',family:'packages',resource:'packages'},
   faqs:{title:'FAQs',family:'faqs',resource:'faqs'},language:{title:'Languages & Translations',family:'translations',resource:'translations'},
   blogs:{title:'Blogs',family:'blogs',resource:'blogs'},partners:{title:'Partners',family:'partners',resource:'partners'},
@@ -38,7 +38,7 @@ export function createCmsClient(transport:CmsTransport,site:CmsSite,section:stri
   const remember=(resource:string,row:RecordData)=>{
     const display={...row};
     for(const key of ['photo_url','logo_url','cover_image_url'])if(typeof display[key]==='string')display[key]=publicCmsUrl(site.public_origin,display[key]);
-    if(['logo_url','favicon_url','og_image','twitter_image'].includes(row.setting_key)&&typeof row.setting_value==='string')display.setting_value=publicCmsUrl(site.public_origin,row.setting_value);
+    if(['logo_url','footer_logo_url','favicon_url','og_image','twitter_image'].includes(row.setting_key)&&typeof row.setting_value==='string')display.setting_value=publicCmsUrl(site.public_origin,row.setting_value);
     if(!cache.has(resource))cache.set(resource,new Map());
     cache.get(resource)!.set(row.id,{raw:row,display});
     return display;
