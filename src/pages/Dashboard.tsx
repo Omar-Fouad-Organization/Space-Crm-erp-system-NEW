@@ -1,4 +1,5 @@
 import {dashboardProjection,dashboardRecords,moneyLabel} from '@/lib/commercialViews';
+import {useAuth} from '@/contexts/AuthContext';
 import {useNavigate} from 'react-router-dom';
 import {toast} from '@/hooks/use-toast';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
@@ -46,17 +47,6 @@ import {
 } from 'recharts';
 import { DashboardKPI, Deal, DealStatus } from '@/types';
 
-// Mock data for demonstration
-
-
-
-
-
-
-
-
-
-
 const getStatusColor = (status: DealStatus) => {
   const colors = {
     lead_created: 'bg-gray-100 text-gray-800',
@@ -85,6 +75,7 @@ const getPriorityColor = (priority: 'low' | 'medium' | 'high' | 'urgent') => {
 
 export default function Dashboard() {
   const navigate=useNavigate();
+  const {can}=useAuth();
   const [selectedExpo,setSelectedExpo]=useState('all'),[dateRange,setDateRange]=useState('6m');
   const [raw,setRaw]=useState<any>(null),[expos,setExpos]=useState<any[]>([]);
   const [kpiData,setKpis]=useState<DashboardKPI[]>([]);
@@ -98,7 +89,7 @@ export default function Dashboard() {
     const financial=raw.meta.authorization?.permissions['dashboard.financial_view']?.allowed===true;
     const revenue=projection.revenue?.[raw.meta.settings.currency]??0;
     const clients=raw.clients.filter(c=>c.status==='Active'&&(selectedExpo==='all'||deals.some(d=>d.client_id===c.id)));
-    setKpis([{label:'Total Revenue',value:raw.meta.resources.deals&&financial&&projection.revenue!==null?new Intl.NumberFormat('en-US',{style:'currency',currency:raw.meta.settings.currency}).format(revenue):'—',change:0,trend:'up',format:'currency'},{label:'Active Deals',value:raw.meta.resources.deals?String(open.length):'—',change:0,trend:'up',format:'number'},{label:'Conversion Rate',value:raw.meta.resources.deals?(deals.length?won.length/deals.length*100:0).toFixed(1)+'%':'—',change:0,trend:'up',format:'percentage'},{label:'Active Clients',value:raw.meta.resources.clients?String(clients.length):'—',change:0,trend:'up',format:'number'}]);
+    setKpis([{label:'Total Revenue',value:raw.meta.resources.deals&&financial&&projection.revenue!==null?new Intl.NumberFormat('en-US',{style:'currency',currency:raw.meta.settings.currency}).format(revenue):'—',format:'currency'},{label:'Active Deals',value:raw.meta.resources.deals?String(open.length):'—',format:'number'},{label:'Conversion Rate',value:raw.meta.resources.deals?(deals.length?won.length/deals.length*100:0).toFixed(1)+'%':'—',format:'percentage'},{label:'Active Clients',value:raw.meta.resources.clients?String(clients.length):'—',format:'number'}]);
     setPipeline([...new Set(deals.map(d=>d.stage))].map(stage=>({name:String(stage).replaceAll('_',' '),value:deals.filter(d=>d.stage===stage).length,color:stage==='closed_won'?'#059669':'#2BB0E6'})));
     setTopDeals(projection.topDeals.map(d=>({...d,name:d.title,client:d.client_name,value:d.deal_value,status:d.stage})));
     setUpcomingTasks(raw.tasks.filter(t=>!['completed','cancelled'].includes(t.status)&&(selectedExpo==='all'||ids.has(t.deal_id))).sort((a,b)=>String(a.due_date).localeCompare(String(b.due_date))).slice(0,3).map(t=>({...t,deal:t.deal_id_label||''})));
@@ -108,12 +99,12 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between" style={{flexWrap:"wrap",gap:"1rem"}}>
         <div>
           <h1 className="text-3xl font-semibold text-crm-primary-text">Dashboard</h1>
           <p className="text-crm-secondary-text">Welcome back! Here's what's happening with your business.</p>
         </div>
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center space-x-3" style={{flexWrap:"wrap",rowGap:8}}>
           <Select value={selectedExpo} onValueChange={setSelectedExpo}>
             <SelectTrigger className="w-48">
               <SelectValue placeholder="Select Expo" />
@@ -134,10 +125,10 @@ export default function Dashboard() {
               <SelectItem value="1y">1 Year</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" onClick={()=>exportCsv('dashboard',kpiData.map((kpi,id)=>({id,name:kpi.label,value:kpi.value})),['name','value'])}>
+          {can("dashboard.export")&&<Button variant="outline" size="sm" onClick={()=>exportCsv('dashboard',kpiData.map((kpi,id)=>({id,name:kpi.label,value:kpi.value})),['name','value'])}>
             <Download className="h-4 w-4 mr-2" />
             Export
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -151,7 +142,7 @@ export default function Dashboard() {
                   <p className="text-sm font-medium text-crm-secondary-text">{kpi.label}</p>
                   <p className="text-2xl font-semibold text-crm-primary-text font-tabular">{kpi.value}</p>
                 </div>
-                <div className={`flex items-center space-x-1 text-sm ${
+                {kpi.change!=null&&<div className={`flex items-center space-x-1 text-sm ${
                   kpi.trend === 'up' ? 'text-crm-success' : 'text-crm-error'
                 }`}>
                   {kpi.trend === 'up' ? (
@@ -159,8 +150,8 @@ export default function Dashboard() {
                   ) : (
                     <ArrowDownRight className="h-4 w-4" />
                   )}
-                  <span>{Math.abs(kpi.change || 0)}%</span>
-                </div>
+                  <span>{Math.abs(kpi.change)}%</span>
+                </div>}
               </div>
             </CardContent>
           </Card>
@@ -173,10 +164,10 @@ export default function Dashboard() {
         <Card className="crm-card">
           <CardHeader>
             <CardTitle>Revenue Trend</CardTitle>
-            <CardDescription>{raw&&!raw.canCash?'Financial trend unavailable for your permissions':'Monthly revenue and deal count'}</CardDescription>
+            <CardDescription>{raw&&!raw.canCash?'Financial trend unavailable for your permissions':'Monthly net receipts in the reporting currency'}</CardDescription>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            {raw&&!revenueData.length?<p>{raw.canCash?"No cash movements in this period.":"Financial data unavailable."}</p>:<ResponsiveContainer width="100%" height={300}>
               <AreaChart data={revenueData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
                 <XAxis dataKey="month" stroke="#667085" />
@@ -196,7 +187,7 @@ export default function Dashboard() {
                   fillOpacity={0.1}
                 />
               </AreaChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
           </CardContent>
         </Card>
 
@@ -250,13 +241,14 @@ export default function Dashboard() {
               <CardTitle>Top Deals</CardTitle>
               <CardDescription>Highest value deals in pipeline</CardDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={()=>navigate('/deals')}>
+            {can('deals.view')&&<Button variant="outline" size="sm" onClick={()=>navigate('/deals')}>
               <Eye className="h-4 w-4 mr-2" />
               View All
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
+              {raw&&!topDeals.length&&<p>{raw.meta.resources.deals?"No open deals in this period and currency.":"Deal information unavailable."}</p>}
               {topDeals.map((deal) => (
                 <div key={deal.id} className="flex items-center justify-between p-3 border border-crm-border rounded-lg">
                   <div className="flex-1">
@@ -288,15 +280,16 @@ export default function Dashboard() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle>Upcoming Tasks</CardTitle>
-              <CardDescription>Tasks due in the next few days</CardDescription>
+              <CardDescription>Next open tasks by due date</CardDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={()=>navigate('/tasks?create=1')}>
+            {can('tasks.create')&&<Button variant="outline" size="sm" onClick={()=>navigate('/tasks?create=1')}>
               <Plus className="h-4 w-4 mr-2" />
               Add Task
-            </Button>
+            </Button>}
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
+              {raw&&!upcomingTasks.length&&<p>{raw.meta.resources.tasks?"No upcoming tasks.":"Task information unavailable."}</p>}
               {upcomingTasks.map((task) => (
                 <div key={task.id} className="flex items-center justify-between p-3 border border-crm-border rounded-lg">
                   <div className="flex-1">

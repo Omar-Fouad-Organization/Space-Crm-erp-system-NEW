@@ -186,7 +186,7 @@ class IntakeController extends Controller
     {
         $this->access->authorize('registrations.configure',$r->user());$event=config('intake.exhibition_id');$this->access->event($event,$r->user());
         $v=$r->validate(['type'=>'required|in:exhibitor,sponsor,buyer,visitor,general','enabled'=>'required|boolean','dates_approved'=>'required|boolean',
-            'visit_dates'=>'required|array|max:30','visit_dates.*'=>'date_format:Y-m-d','timezone'=>'required|timezone','opens_at'=>'nullable|date','closes_at'=>'nullable|date|after:opens_at','policy_version'=>'required|string|max:80',
+            'visit_dates'=>'present|array|max:30','visit_dates.*'=>'date_format:Y-m-d','timezone'=>'required|timezone','opens_at'=>'nullable|date','closes_at'=>'nullable|date|after:opens_at','policy_version'=>'required|string|max:80',
             'privacy_notice_en'=>'required|string|max:10000','privacy_notice_ar'=>'required|string|max:10000','version'=>'required|integer|min:0']);
         return DB::transaction(function()use($r,$event,$v){
             DB::table('exhibitions')->where('id',$event)->lockForUpdate()->first();

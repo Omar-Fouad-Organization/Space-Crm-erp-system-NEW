@@ -1,7 +1,9 @@
-import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
+import {all as apiAll,save as apiSave} from '@/services/laravelClient';
 import {cairoDate} from '@/lib/accountingDate';
-import {authorizeExport} from '@/crm/api';
-import {api} from '@/crm/api';
+import {amountBreakdown,installmentTiming,moneyLabel as formatCurrency,moneyGroups,totalsLabel} from '@/lib/commercialViews';
+import {exportCsv} from '@/crm/api';
+import {useNavigate} from 'react-router-dom';
+import {useAuth} from '@/contexts/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,26 +15,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/contexts/CurrencyContext";
-import { paymentScheduleService, paymentService, type PaymentSchedule as ServicePaymentSchedule } from '@/services/supabaseService';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   CreditCard,
   Plus,
@@ -40,47 +29,23 @@ import {
   Filter,
   MoreHorizontal,
   Calendar,
-  DollarSign,
-  Users,
   AlertTriangle,
   CheckCircle,
   Clock,
   Eye,
-  Edit,
-  Trash2,
   Download,
   RefreshCw,
-  Building2,
-  Target,
   TrendingUp,
   Activity,
-  Zap,
-  Send,
-  Copy,
-  FileText,
   Receipt,
-  Banknote,
-  Wallet,
   PieChart,
   BarChart3,
   ArrowUpRight,
-  ArrowDownRight,
   Timer,
   Bell,
   Flag,
-  Star,
-  Archive,
-  ExternalLink,
-  Loader2,
-  CheckCircle2,
   XCircle,
   PlayCircle,
-  PauseCircle,
-  RotateCcw,
-  Settings,
-  Calculator,
-  Percent,
-  TrendingDown
 } from "lucide-react";
 
 interface Payment {
@@ -111,6 +76,11 @@ interface Payment {
 
 interface PaymentSchedule {
   payment_schedule_id: string;
+  id: string;
+  paid_amount: number;
+  credit_amount: number;
+  remaining_amount: number;
+  won?: boolean;
   deal_id: string;
   deal_number: string;
   deal_title: string;
@@ -128,22 +98,16 @@ interface PaymentSchedule {
   notes?: string;
 }
 
-interface PaymentForm {
-  client_id: string;
-  deal_id: string;
-  invoice_number: string;
-  total_amount: string;
-  currency: string;
-  payment_method: string;
-  due_date: string;
-  description: string;
-  notes: string;
-  tags: string;
-}
+const blankReceipt = {
+  payment_schedule_id:'', name:'', paid_date:'', amount:'', method:'', invoice_number:'', description:'', notes:'', tags:'',
+};
 
 const Payments = () => {
   const { toast } = useToast();
-  const { formatAmount } = useCurrency();
+  const {can} = useAuth();
+  const navigate = useNavigate();
+  const schedulesVisible = can('payment_schedules.view');
+  const canRecord = schedulesVisible && can('payments.create');
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all-status");
   const [methodFilter, setMethodFilter] = useState("all-methods");
@@ -152,218 +116,76 @@ const Payments = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentSchedules, setPaymentSchedules] = useState<PaymentSchedule[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'schedules' | 'payments' | 'analytics'>('schedules');
+  const [viewMode, setViewMode] = useState<'schedules' | 'payments' | 'analytics'> (schedulesVisible ? 'schedules' : 'payments');
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [showEditDialog, setShowEditDialog] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [showDetailsDialog, setShowDetailsDialog] = useState(false);
-  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
-  const [paymentToDelete, setPaymentToDelete] = useState<Payment | null>(null);
-
-  const [paymentForm, setPaymentForm] = useState<PaymentForm>({
-    client_id: '',
-    deal_id: '',
-    invoice_number: '',
-    total_amount: '',
-    currency: 'USD',
-    payment_method: 'Bank Transfer',
-    due_date: '',
-    description: '',
-    notes: '',
-    tags: ''
-  });
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async()=>{setLoading(true);try{const [schedules,receipts]=await Promise.all([apiAll('payment_schedules'),apiAll('payments')]);setPaymentSchedules(schedules as any);setPayments(receipts as any);}catch(error){toast({title:'Unable to load payments',description:(error as Error).message,variant:'destructive'});}finally{setLoading(false);}};
-
-  const refreshData = async () => {
-    console.log('🔄 Payments: Refreshing payment data...');
-    await loadData();
+  const [receipt,setReceipt] = useState(blankReceipt);
+  const [saving,setSaving] = useState(false);
+  const [detail,setDetail] = useState<PaymentSchedule | Payment | null>(null);
+  const [loadError,setLoadError] = useState('');
+  const showSchedules = (status='all-status',urgency='all-urgency') => {
+    setSearchTerm('');
+    setStatusFilter(status);
+    setUrgencyFilter(urgency);
+    setDateFilter('all-dates');
+  };
+  const selectView = (value:typeof viewMode) => {
+    setStatusFilter('all-status');
+    setMethodFilter('all-methods');
+    setViewMode(value);
   };
 
-  const loadMockData = async()=>{await loadData();};
-
-  const handleCreatePayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-
+  const loadData = async () => {
+    setLoading(true);
+    setLoadError('');
     try {
-      let newPayment: Payment = {
-        id: `pay-${Date.now()}`,
-        payment_number: `PAY-2026-${String(payments.length + 1).padStart(3, '0')}`,
-        invoice_number: paymentForm.invoice_number,
-        client_id: paymentForm.client_id,
-        client_name: 'New Client', // In real app, fetch from client_id
-        deal_id: paymentForm.deal_id,
-        deal_name: 'New Deal', // In real app, fetch from deal_id
-        total_amount: parseFloat(paymentForm.total_amount),
-        paid_amount: 0,
-        remaining_amount: parseFloat(paymentForm.total_amount),
-        currency: paymentForm.currency,
-        payment_status: 'Pending',
-        payment_method: paymentForm.payment_method,
-        due_date: paymentForm.due_date,
-        description: paymentForm.description,
-        notes: paymentForm.notes,
-        tags: paymentForm.tags.split(',').map(tag => tag.trim()).filter(tag => tag),
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      };
+      const [schedules,receipts,deals] = await Promise.all([
+        schedulesVisible ? apiAll('payment_schedules') : [],
+        apiAll('payments'),
+        can('deals.view') ? apiAll('deals') : []
+      ]);
+      const byDeal = new Map(deals.map(d=>[String(d.id), d] as const));
+      const today = cairoDate();
+      setPaymentSchedules(schedules.map(row=>{
+        const deal = byDeal.get(String(row.deal_id));
+        const item = {...row, won:deal ? deal.stage==='closed_won' : undefined,
+          client_name:deal?.client_name || row.client_name};
+        return {...item, ...installmentTiming(item,today)} as PaymentSchedule;
+      }));
+      setPayments(receipts.map(row=>{
+        const deal = byDeal.get(String(row.deal_id));
+        return {...row, client_name:deal?.client_name || row.client_name, deal_name:deal?.title || row.deal_name} as Payment;
+      }));
+    } catch(error) {
+      setLoadError((error as Error).message || 'Unable to load payments');
+    } finally {setLoading(false);}
+  };
+  useEffect(()=>{void loadData();},[]);
 
-      newPayment=await apiSave('payments',{...newPayment,paid_date:cairoDate()}) as any;
-      await loadData();
+  const eligible = paymentSchedules.filter(s=>s.won!==false && s.remaining_amount>0 && s.payment_status!=='Paid');
+  const installment = eligible.find(s=>s.payment_schedule_id===receipt.payment_schedule_id);
+  const openReceipt = (schedule?:PaymentSchedule) => {
+    setReceipt({...blankReceipt, paid_date:cairoDate(), name:'PAY-'+crypto.randomUUID(),
+      payment_schedule_id:schedule?.payment_schedule_id || ''});
+    setShowCreateDialog(true);
+  };
 
-      toast({
-        title: "Payment Created",
-        description: `Payment ${newPayment.payment_number} has been created successfully`,
-      });
-
+  const handleCreatePayment = async (event:React.FormEvent) => {
+    event.preventDefault();
+    if(!installment || saving || !canRecord || !receipt.method) return;
+    setSaving(true);
+    try {
+      await apiSave('payments',{...receipt,tags:receipt.tags.split(',').map(t=>t.trim()).filter(Boolean)});
       setShowCreateDialog(false);
-      resetForm();
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    }
+      toast({title:'Receipt recorded'});
+      await loadData();
+    } catch(error) {
+      toast({title:'Unable to record receipt',description:(error as Error).message,variant:'destructive'});
+    } finally {setSaving(false);}
   };
 
-  const handleUpdatePaymentStatus = async(paymentScheduleId:string,status:string)=>{try{await paymentScheduleService.updateStatus(paymentScheduleId,status.toLowerCase(),cairoDate());await loadData();toast({title:'Payment recorded',description:'Receipt saved and balances recalculated.'});}catch(error){toast({title:'Update failed',description:(error as Error).message,variant:'destructive'});}};
-
-  const handleStatusChange = async(paymentId:string,newStatus:string)=>{try{if(newStatus!=='Completed')throw new Error('Posted receipts cannot be reversed by changing a status. An accounting adjustment is required.');await loadData();}catch(error){toast({title:'Update blocked',description:(error as Error).message,variant:'destructive'});}};
-
-  const handleDeletePayment = async () => {
-    if (!paymentToDelete) return;
-
-    try {
-      await apiRemove('payments',paymentToDelete.id);
-      setPayments(prev => prev.filter(payment => payment.id !== paymentToDelete.id));
-
-      toast({
-        title: "Payment Deleted",
-        description: "Payment has been permanently removed from the system",
-      });
-
-      setShowDeleteDialog(false);
-      setPaymentToDelete(null);
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleSendReminder = (_id?:string)=>toast({title:'Email not configured',description:'No email was sent. Configure a mail provider first.',variant:'destructive'});
-
-  const resetForm = () => {
-    setPaymentForm({
-      client_id: '',
-      deal_id: '',
-      invoice_number: '',
-      total_amount: '',
-      currency: 'USD',
-      payment_method: 'Bank Transfer',
-      due_date: '',
-      description: '',
-      notes: '',
-      tags: ''
-    });
-  };
-
-  const handleExportPayments = async () => {
-    try {
-      const dataToExport = viewMode === 'schedules' ? paymentSchedules : payments;
-      await authorizeExport(viewMode==='schedules'?'payment_schedules':'payments',dataToExport.map(row=>row.id));
-
-      if (!dataToExport || dataToExport.length === 0) {
-        toast({
-          title: "No Data",
-          description: "No payment data to export",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      const csvData = dataToExport.map((payment, index) => {
-        if (viewMode === 'schedules') {
-          const schedule = payment as PaymentSchedule;
-          return {
-            'Row': index + 1,
-            'Client Name': schedule.client_name || '',
-            'Deal Number': schedule.deal_number || '',
-            'Deal Title': schedule.deal_title || '',
-            'Payment Description': schedule.payment_name || '',
-            'Amount': parseFloat(schedule.scheduled_amount || '0').toFixed(2),
-            'Currency': schedule.currency || 'USD',
-            'Due Date': schedule.due_date ? new Date(schedule.due_date).toLocaleDateString() : '',
-            'Paid Date': schedule.paid_date ? new Date(schedule.paid_date).toLocaleDateString() : '',
-            'Payment Method': schedule.payment_method || '',
-            'Status': schedule.payment_status || 'Pending',
-            'Urgency Level': schedule.urgency_status || '',
-            'Days Until Due': schedule.days_until_due !== null ? schedule.days_until_due : '',
-            'Notes': schedule.notes || schedule.payment_description || '',
-          };
-        } else {
-          const pay = payment as Payment;
-          return {
-            'Row': index + 1,
-            'Payment Number': pay.payment_number || '',
-            'Invoice Number': pay.invoice_number || '',
-            'Client Name': pay.client_name || '',
-            'Deal Name': pay.deal_name || '',
-            'Total Amount': pay.total_amount.toFixed(2),
-            'Paid Amount': pay.paid_amount.toFixed(2),
-            'Remaining Amount': pay.remaining_amount.toFixed(2),
-            'Currency': pay.currency || 'USD',
-            'Payment Method': pay.payment_method || '',
-            'Status': pay.payment_status || 'Pending',
-            'Due Date': pay.due_date ? new Date(pay.due_date).toLocaleDateString() : '',
-            'Payment Date': pay.payment_date ? new Date(pay.payment_date).toLocaleDateString() : '',
-            'Transaction ID': pay.transaction_id || '',
-            'Reference Number': pay.reference_number || '',
-            'Description': pay.description || '',
-            'Notes': pay.notes || ''
-          };
-        }
-      });
-
-      const headers = Object.keys(csvData[0]);
-      const csvContent = [
-        headers.join(','),
-        ...csvData.map(row =>
-          headers.map(header =>
-            `"${String(row[header as keyof typeof row]).replace(/"/g, '""')}"`
-          ).join(',')
-        )
-      ].join('\n');
-
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `payments_${viewMode}_${new Date().toISOString().split('T')[0]}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      toast({
-        title: "Export Successful",
-        description: `${dataToExport.length} payment records exported to CSV`,
-      });
-    } catch (error) {
-      toast({
-        title: "Export Failed",
-        description: "Failed to export payment data",
-        variant: "destructive",
-      });
-    }
-  };
+  const handleExportPayments = () => viewMode==='schedules'
+    ? exportCsv('installment-register',filteredPaymentSchedules,['deal_title','client_name','payment_name','scheduled_amount','currency','due_date','payment_status','paid_amount','credit_amount','remaining_amount'])
+    : exportCsv('payments',filteredPayments,['payment_number','invoice_number','deal_name','client_name','payment_date','payment_method','total_amount','currency','notes']);
 
   // Filter functions
   const filteredPaymentSchedules = paymentSchedules.filter(payment => {
@@ -374,33 +196,15 @@ const Payments = () => {
       payment.payment_name?.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus = statusFilter === "all-status" || payment.payment_status === statusFilter;
-    const matchesMethod = methodFilter === "all-methods" || payment.payment_method === methodFilter;
     const matchesUrgency = urgencyFilter === "all-urgency" || payment.urgency_status === urgencyFilter;
 
-    // Date filter logic
-    let matchesDate = true;
-    if (dateFilter !== "all-dates" && payment.due_date) {
-      const dueDate = new Date(payment.due_date);
-      const today = new Date();
-      const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const days = payment.days_until_due;
+    const matchesDate = dateFilter==='all-dates' || (days!=null && (
+      dateFilter==='overdue' ? payment.payment_status==='Overdue' :
+      days>=0 && days<=(dateFilter==='due-today' ? 0 : dateFilter==='due-week' ? 7 : 30)
+    ));
 
-      switch (dateFilter) {
-        case "overdue":
-          matchesDate = diffDays < 0;
-          break;
-        case "due-today":
-          matchesDate = diffDays === 0;
-          break;
-        case "due-week":
-          matchesDate = diffDays >= 0 && diffDays <= 7;
-          break;
-        case "due-month":
-          matchesDate = diffDays >= 0 && diffDays <= 30;
-          break;
-      }
-    }
-
-    return matchesSearch && matchesStatus && matchesMethod && matchesUrgency && matchesDate;
+    return matchesSearch && matchesStatus && matchesUrgency && matchesDate;
   });
 
   const filteredPayments = payments.filter(payment => {
@@ -424,37 +228,33 @@ const Payments = () => {
     overdue: paymentSchedules.filter(p => p.urgency_status === 'Overdue').length,
     dueSoon: paymentSchedules.filter(p => p.urgency_status === 'Due Soon').length,
     upcoming: paymentSchedules.filter(p => p.urgency_status === 'Upcoming').length,
-    totalAmount: paymentSchedules.reduce((sum, payment) => sum + (parseFloat(payment.scheduled_amount) || 0), 0),
-    paidAmount: paymentSchedules.filter(p => p.payment_status === 'Paid')
-      .reduce((sum, payment) => sum + (parseFloat(payment.scheduled_amount) || 0), 0),
-    pendingAmount: paymentSchedules.filter(p => p.payment_status === 'Pending')
-      .reduce((sum, payment) => sum + (parseFloat(payment.scheduled_amount) || 0), 0)
+    totalAmount: totalsLabel(moneyGroups(paymentSchedules,'scheduled_amount')),
+    paidAmount: totalsLabel(moneyGroups(paymentSchedules.filter(s=>s.payment_status==='Paid'),'scheduled_amount')),
+    pendingAmount: totalsLabel(moneyGroups(paymentSchedules.filter(s=>s.payment_status==='Pending'),'remaining_amount')),
   };
-
-  const paymentStats = {
-    total: payments.length,
-    completed: payments.filter(p => p.payment_status === 'Completed').length,
-    pending: payments.filter(p => p.payment_status === 'Pending').length,
-    partial: payments.filter(p => p.payment_status === 'Partial').length,
-    processing: payments.filter(p => p.payment_status === 'Processing').length,
-    failed: payments.filter(p => p.payment_status === 'Failed').length,
-    totalAmount: payments.reduce((sum, payment) => sum + (payment.total_amount || 0), 0),
-    paidAmount: 0, // TODO: Add paid amount tracking
-    remainingAmount: payments.reduce((sum, payment) => sum + (payment.remaining_amount || 0), 0)
-  };
-
-  const formatCurrency = (amount: number, currency?: string) => {
-    // Validate amount before formatting
-    if (amount === null || amount === undefined || isNaN(amount)) {
-      console.warn('Invalid amount in formatCurrency:', amount);
-      return formatAmount(0);
-    }
-    return formatAmount(amount);
-  };
+  const scheduleTotals=paymentSchedules.filter(s=>s.won!==false);
+  const metrics = [
+    ['Receipts',payments.length],
+    ['Gross receipts',totalsLabel(moneyGroups(payments,'total_amount'))],
+    ...(schedulesVisible ? [
+      ['Net collected', totalsLabel(moneyGroups(scheduleTotals,'paid_amount'))],
+      ['Credits', totalsLabel(moneyGroups(scheduleTotals,'credit_amount'))],
+      ['Outstanding',totalsLabel(moneyGroups(scheduleTotals,'remaining_amount'))],
+      ['Overdue',totalsLabel(moneyGroups(scheduleTotals.filter(s=>s.payment_status==='Overdue'),'remaining_amount'))],
+    ] : []),
+  ];
+  const reports = viewMode!=='analytics' ? [] : [
+    {title:'Gross receipts by month',rows:amountBreakdown(payments,p=>p.payment_date?.slice(0,7),'total_amount')},
+    {title:'Gross receipts by method',rows:amountBreakdown(payments,p=>p.payment_method,'total_amount')},
+    ...(schedulesVisible ? [
+      {title:'Net collections by installment status',rows:amountBreakdown(scheduleTotals,s=>s.payment_status,'paid_amount')},
+      {title:'Outstanding by due month',rows:amountBreakdown(scheduleTotals.filter(s=>s.remaining_amount>0),s=>s.due_date?.slice(0,7),'remaining_amount')},
+    ] : []),
+  ];
 
   const formatDate = (dateString: string) => {
     if (!dateString) return 'Not set';
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return new Date(dateString.slice(0,10)+'T00:00:00Z').toLocaleDateString('en-US', {timeZone:'UTC',
       year: 'numeric',
       month: 'short',
       day: 'numeric'
@@ -498,6 +298,7 @@ const Payments = () => {
     }
   };
 
+  if(loadError) return <div role="alert">{loadError} <Button onClick={loadData}>Retry</Button></div>;
   if (loading) {
     return (
       <div className="space-y-6">
@@ -548,23 +349,23 @@ const Payments = () => {
 
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-3">
 
           {/* View Mode Toggle */}
           <div className="flex items-center space-x-1 bg-gray-100 rounded-lg p-1">
-            <Button
+            {schedulesVisible && <Button
               variant={viewMode === 'schedules' ? 'default' : 'ghost'}
               size="sm"
-              onClick={() => setViewMode('schedules')}
+              onClick={() => selectView('schedules')}
               className="text-xs"
             >
               <Calendar className="h-3 w-3 mr-1" />
               Schedules
-            </Button>
+            </Button>}
             <Button
               variant={viewMode === 'payments' ? 'default' : 'ghost'}
               size="sm"
-              onClick={() => setViewMode('payments')}
+              onClick={() => selectView('payments')}
               className="text-xs"
             >
               <CreditCard className="h-3 w-3 mr-1" />
@@ -573,7 +374,7 @@ const Payments = () => {
             <Button
               variant={viewMode === 'analytics' ? 'default' : 'ghost'}
               size="sm"
-              onClick={() => setViewMode('analytics')}
+              onClick={() => selectView('analytics')}
               className="text-xs"
             >
               <BarChart3 className="h-3 w-3 mr-1" />
@@ -581,16 +382,16 @@ const Payments = () => {
             </Button>
           </div>
 
-          <Button onClick={refreshData} variant="outline" size="sm">
+          <Button onClick={loadData} variant="outline" size="sm">
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh
           </Button>
-          <Button onClick={handleExportPayments} variant="outline" size="sm">
+          {viewMode!=='analytics' && can((viewMode==='schedules'?'payment_schedules':'payments')+'.export') && <Button onClick={handleExportPayments} variant="outline" size="sm">
             <Download className="h-4 w-4 mr-2" />
             Export
-          </Button>
-          {viewMode === 'payments' && (
-            <Button onClick={() => setShowCreateDialog(true)} className="bg-green-600 hover:bg-green-700 text-white">
+          </Button>}
+          {viewMode === 'payments' && canRecord && (
+            <Button onClick={() => openReceipt()} className="bg-green-600 hover:bg-green-700 text-white">
               <Plus className="h-4 w-4 mr-2" />
               New Payment
             </Button>
@@ -605,7 +406,7 @@ const Payments = () => {
         {viewMode === 'schedules' ? (
           // Payment Schedules Statistics
           <>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setStatusFilter('all-status')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('all-status')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <Calendar className="h-4 w-4 text-blue-600" />
@@ -617,14 +418,14 @@ const Payments = () => {
                       {scheduleStats.total}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatCurrency(scheduleStats.totalAmount, 'USD')}
+                      {scheduleStats.totalAmount}
                     </p>
                   </div>
                   <Activity className="h-4 w-4 text-blue-600 ml-auto" />
                 </div>
               </CardContent>
             </Card>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setStatusFilter('Paid')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('Paid')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <CheckCircle className="h-4 w-4 text-green-600" />
@@ -636,14 +437,14 @@ const Payments = () => {
                       {scheduleStats.paid}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatCurrency(scheduleStats.paidAmount, 'USD')}
+                      {scheduleStats.paidAmount}
                     </p>
                   </div>
                   <TrendingUp className="h-4 w-4 text-green-600 ml-auto" />
                 </div>
               </CardContent>
             </Card>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setStatusFilter('Pending')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('Pending')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <Clock className="h-4 w-4 text-orange-600" />
@@ -655,14 +456,14 @@ const Payments = () => {
                       {scheduleStats.pending}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatCurrency(scheduleStats.pendingAmount, 'USD')}
+                      {scheduleStats.pendingAmount}
                     </p>
                   </div>
                   <Timer className="h-4 w-4 text-orange-600 ml-auto" />
                 </div>
               </CardContent>
             </Card>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setUrgencyFilter('Overdue')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('all-status','Overdue')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <AlertTriangle className="h-4 w-4 text-red-600" />
@@ -681,7 +482,7 @@ const Payments = () => {
                 </div>
               </CardContent>
             </Card>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setUrgencyFilter('Due Soon')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('all-status','Due Soon')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <Bell className="h-4 w-4 text-yellow-600" />
@@ -700,7 +501,7 @@ const Payments = () => {
                 </div>
               </CardContent>
             </Card>
-            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setUrgencyFilter('Upcoming')}>
+            <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => showSchedules('all-status','Upcoming')}>
               <CardContent className="p-4">
                 <div className="flex items-center space-x-2">
                   <Calendar className="h-4 w-4 text-blue-600" />
@@ -712,7 +513,7 @@ const Payments = () => {
                       {scheduleStats.upcoming}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Next 30 Days
+                      Days 8-30
                     </p>
                   </div>
                   <ArrowUpRight className="h-4 w-4 text-blue-600 ml-auto" />
@@ -720,215 +521,18 @@ const Payments = () => {
               </CardContent>
             </Card>
           </>
-        ) : viewMode === 'payments' ? (
-          // Traditional Payments Statistics
-          <>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <CreditCard className="h-4 w-4 text-blue-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Total Payments
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {paymentStats.total}
-                    </p>
-                  </div>
-                  <Activity className="h-4 w-4 text-blue-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Completed
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {paymentStats.completed}
-                    </p>
-                  </div>
-                  <TrendingUp className="h-4 w-4 text-green-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Clock className="h-4 w-4 text-orange-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Pending
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {paymentStats.pending}
-                    </p>
-                  </div>
-                  <Timer className="h-4 w-4 text-orange-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <PlayCircle className="h-4 w-4 text-blue-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Processing
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {paymentStats.processing}
-                    </p>
-                  </div>
-                  <Activity className="h-4 w-4 text-blue-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <DollarSign className="h-4 w-4 text-green-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Total Amount
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(paymentStats.totalAmount)}
-                    </p>
-                  </div>
-                  <TrendingUp className="h-4 w-4 text-green-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Wallet className="h-4 w-4 text-orange-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Remaining
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(paymentStats.remainingAmount)}
-                    </p>
-                  </div>
-                  <ArrowDownRight className="h-4 w-4 text-orange-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-          </>
-        ) : (
-          // Analytics Statistics
-          <>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Percent className="h-4 w-4 text-green-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Collection Rate
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {paymentStats.totalAmount > 0
-                        ? Math.round((paymentStats.paidAmount / paymentStats.totalAmount) * 100)
-                        : 0}%
-                    </p>
-                  </div>
-                  <TrendingUp className="h-4 w-4 text-green-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Timer className="h-4 w-4 text-blue-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Avg Payment Time
-                    </p>
-                    <p className="text-2xl font-bold">
-                      18 days
-                    </p>
-                  </div>
-                  <Clock className="h-4 w-4 text-blue-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Success Rate
-                    </p>
-                    <p className="text-2xl font-bold">
-                      94%
-                    </p>
-                  </div>
-                  <Star className="h-4 w-4 text-green-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <TrendingUp className="h-4 w-4 text-green-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Monthly Growth
-                    </p>
-                    <p className="text-2xl font-bold">
-                      +12%
-                    </p>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-green-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Users className="h-4 w-4 text-blue-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Active Clients
-                    </p>
-                    <p className="text-2xl font-bold">
-                      24
-                    </p>
-                  </div>
-                  <Building2 className="h-4 w-4 text-blue-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center space-x-2">
-                  <Calculator className="h-4 w-4 text-purple-600" />
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Avg Deal Size
-                    </p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(155000)}
-                    </p>
-                  </div>
-                  <Target className="h-4 w-4 text-purple-600 ml-auto" />
-                </div>
-              </CardContent>
-            </Card>
-          </>
-        )}
+        ) : metrics.map(([name,value])=>(
+          <Card key={name}><CardContent className="p-4">
+            <p className="text-sm font-medium text-muted-foreground">{name}</p>
+            <p className="text-lg font-bold break-words">{value}</p>
+          </CardContent></Card>
+        ))}
       </div>
 
       {/* Main Content */}
-      <Tabs value={viewMode} onValueChange={setViewMode as any} className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="schedules">Payment Schedules</TabsTrigger>
+      <Tabs value={viewMode} onValueChange={mode=>selectView(mode as typeof viewMode)} className="w-full">
+        <TabsList className={schedulesVisible?'grid w-full grid-cols-3':'grid w-full grid-cols-2'}>
+          {schedulesVisible && <TabsTrigger value="schedules">Payment Schedules</TabsTrigger>}
           <TabsTrigger value="payments">Payments</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
         </TabsList>
@@ -961,7 +565,6 @@ const Payments = () => {
                       <SelectItem value="Pending">Pending</SelectItem>
                       <SelectItem value="Paid">Paid</SelectItem>
                       <SelectItem value="Overdue">Overdue</SelectItem>
-                      <SelectItem value="Cancelled">Cancelled</SelectItem>
                     </SelectContent>
                   </Select>
                   <Select value={urgencyFilter} onValueChange={setUrgencyFilter}>
@@ -1053,31 +656,18 @@ const Payments = () => {
 
                         </div>
 
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
+                            <Button variant="ghost" size="sm" aria-label="Installment actions">
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                            <DropdownMenuItem onClick={() => handleUpdatePaymentStatus(schedule.payment_schedule_id, 'Paid')}>
-                              <CheckCircle className="h-4 w-4 mr-2" />
-                              Mark as Paid
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleUpdatePaymentStatus(schedule.payment_schedule_id, 'Pending')}>
-                              <Clock className="h-4 w-4 mr-2" />
-                              Mark as Pending
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => handleSendReminder(schedule.payment_schedule_id)}>
-                              <Send className="h-4 w-4 mr-2" />
-                              Send Reminder
-                            </DropdownMenuItem>
-                            <DropdownMenuItem>
-                              <Eye className="h-4 w-4 mr-2" />
-                              View Details
-                            </DropdownMenuItem>
+                            {canRecord && schedule.won!==false && schedule.remaining_amount>0 && <DropdownMenuItem onClick={()=>openReceipt(schedule)}>
+                              <CheckCircle className="h-4 w-4 mr-2" /> Record receipt
+                            </DropdownMenuItem>}
+                            <DropdownMenuItem onClick={()=>setDetail(schedule)}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -1087,7 +677,8 @@ const Payments = () => {
                         <div>
                           <span className="font-medium">Amount</span>
                           <div className="text-lg font-bold text-green-600">
-                            {formatCurrency(parseFloat(schedule.scheduled_amount), schedule.currency)}
+                            {formatCurrency(schedule.scheduled_amount, schedule.currency)}
+                            <p className="text-sm text-muted-foreground">Outstanding {formatCurrency(schedule.remaining_amount, schedule.currency)}</p>
                           </div>
                         </div>
 
@@ -1095,7 +686,7 @@ const Payments = () => {
                           <div>
                             <span className="font-medium">Paid Date</span>
                             <div className="text-muted-foreground">
-                              {schedule.paid_date ? formatDate(schedule.paid_date) : 'Recently Paid'}
+                              {schedule.paid_date ? formatDate(schedule.paid_date) : 'No receipt date'}
                             </div>
                           </div>
                         ) : (
@@ -1166,11 +757,6 @@ const Payments = () => {
                     <SelectContent>
                       <SelectItem value="all-status">All Status</SelectItem>
                       <SelectItem value="Completed">Completed</SelectItem>
-                      <SelectItem value="Pending">Pending</SelectItem>
-                      <SelectItem value="Processing">Processing</SelectItem>
-                      <SelectItem value="Partial">Partial</SelectItem>
-                      <SelectItem value="Failed">Failed</SelectItem>
-                      <SelectItem value="Cancelled">Cancelled</SelectItem>
                     </SelectContent>
                   </Select>
                   <Select value={methodFilter} onValueChange={setMethodFilter}>
@@ -1180,10 +766,9 @@ const Payments = () => {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all-methods">All Methods</SelectItem>
-                      <SelectItem value="Credit Card">Credit Card</SelectItem>
+                      <SelectItem value="Card">Card</SelectItem>
                       <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                      <SelectItem value="Wire Transfer">Wire Transfer</SelectItem>
-                      <SelectItem value="Check">Check</SelectItem>
+                      <SelectItem value="Cheque">Cheque</SelectItem>
                       <SelectItem value="Cash">Cash</SelectItem>
                     </SelectContent>
                   </Select>
@@ -1208,10 +793,10 @@ const Payments = () => {
                       : "Try adjusting your search criteria or filters"
                     }
                   </p>
-                  <Button onClick={() => setShowCreateDialog(true)}>
+                  {canRecord && <Button onClick={() => openReceipt()}>
                     <Plus className="h-4 w-4 mr-2" />
                     Create Payment
-                  </Button>
+                  </Button>}
                 </CardContent>
               </Card>
             ) : (
@@ -1252,49 +837,16 @@ const Payments = () => {
 
                         </div>
 
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
+                            <Button variant="ghost" size="sm" aria-label="Receipt actions">
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                            {payment.payment_status === 'Pending' && (
-                              <DropdownMenuItem onClick={() => handleStatusChange(payment.id, 'Processing')}>
-                                <PlayCircle className="h-4 w-4 mr-2" />
-                                Mark Processing
-                              </DropdownMenuItem>
-                            )}
-                            {(payment.payment_status === 'Pending' || payment.payment_status === 'Processing') && (
-                              <DropdownMenuItem onClick={() => handleStatusChange(payment.id, 'Completed')}>
-                                <CheckCircle className="h-4 w-4 mr-2" />
-                                Mark Completed
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem>
-                              <Eye className="h-4 w-4 mr-2" />
-                              View Details
-                            </DropdownMenuItem>
-                            <DropdownMenuItem>
-                              <Edit className="h-4 w-4 mr-2" />
-                              Edit Payment
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleSendReminder(payment.id)}>
-                              <Send className="h-4 w-4 mr-2" />
-                              Send Reminder
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setPaymentToDelete(payment);
-                                setShowDeleteDialog(true);
-                              }}
-                              className="text-red-600"
-                            >
-                              <Trash2 className="h-4 w-4 mr-2" />
-                              Delete Payment
-                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={()=>setDetail(payment)}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
+                            {can('workflow.view') && <DropdownMenuItem onClick={()=>navigate('/workspace?section=approvals')}>Approvals &amp; Corrections</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -1311,13 +863,13 @@ const Payments = () => {
                         <div>
                           <span className="font-medium">Paid Amount</span>
                           <div className="text-lg font-bold text-blue-600">
-                            {formatCurrency(payment.paid_amount || 0, payment.currency)} {/* TODO: Add paid amount tracking */}
+                            {formatCurrency(payment.paid_amount || 0, payment.currency)}
                           </div>
                         </div>
 
                         <div>
-                          <span className="font-medium">Due Date</span>
-                          <div className="text-muted-foreground">{formatDate(payment.due_date || '')}</div>
+                          <span className="font-medium">Payment Date</span>
+                          <div className="text-muted-foreground">{formatDate(payment.payment_date || '')}</div>
                         </div>
 
                         <div>
@@ -1350,243 +902,78 @@ const Payments = () => {
           </div>
 
         </TabsContent>
-        <TabsContent value="analytics" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Payment Trends</CardTitle>
-                <CardDescription>Monthly payment volume and success rates</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg">
-                  <div className="text-center">
-                    <BarChart3 className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">
-                      Payment trends chart will be displayed here
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Payment Methods</CardTitle>
-                <CardDescription>Distribution of payment methods used</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg">
-                  <div className="text-center">
-                    <PieChart className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">
-                      Payment methods chart will be displayed here
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Collection Performance</CardTitle>
-                <CardDescription>Payment collection rates over time</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg">
-                  <div className="text-center">
-                    <TrendingUp className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">
-                      Collection performance chart will be displayed here
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Client Payment Behavior</CardTitle>
-                <CardDescription>Average payment times by client segment</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg">
-                  <div className="text-center">
-                    <Users className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">
-                      Client behavior analysis will be displayed here
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
+        <TabsContent value="analytics" className="grid gap-4 md:grid-cols-2">
+          {reports.map(report=><Card key={report.title}>
+            <CardHeader><CardTitle>{report.title}</CardTitle></CardHeader>
+            <CardContent>{report.rows.length ? report.rows.map(row=>
+              <div key={row.key} className="flex flex-wrap justify-between gap-2 border-b py-2">
+                <span>{row.key} ({row.count})</span><strong>{row.total}</strong>
+              </div>) : <p>No records available.</p>}</CardContent>
+          </Card>)}
         </TabsContent>
       </Tabs>
-
-      {/* Create Payment Dialog */}
-      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center">
-              <Plus className="h-5 w-5 mr-2" />
-              Create New Payment
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleCreatePayment}>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-
-              <div className="space-y-2">
-                <Label htmlFor="client_id">Client *</Label>
-                <Input
-                  id="client_id"
-                  value={paymentForm.client_id}
-                  onChange={(e) => setPaymentForm({...paymentForm, client_id: e.target.value})}
-                  placeholder="Select or enter client"
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="deal_id">Deal</Label>
-                <Input
-                  id="deal_id"
-                  value={paymentForm.deal_id}
-                  onChange={(e) => setPaymentForm({...paymentForm, deal_id: e.target.value})}
-                  placeholder="Select or enter deal"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="invoice_number">Invoice Number</Label>
-                <Input
-                  id="invoice_number"
-                  value={paymentForm.invoice_number}
-                  onChange={(e) => setPaymentForm({...paymentForm, invoice_number: e.target.value})}
-                  placeholder="INV-2026-001"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="total_amount">Total Amount *</Label>
-                <Input
-                  id="total_amount"
-                  type="number"
-                  step="0.01"
-                  value={paymentForm.total_amount}
-                  onChange={(e) => setPaymentForm({...paymentForm, total_amount: e.target.value})}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="currency">Currency</Label>
-                <Select value={paymentForm.currency} onValueChange={(value) => setPaymentForm({...paymentForm, currency: value})}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="USD">USD</SelectItem>
-                    <SelectItem value="EUR">EUR</SelectItem>
-                    <SelectItem value="GBP">GBP</SelectItem>
-                    <SelectItem value="CAD">CAD</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="payment_method">Payment Method</Label>
-                <Select value={paymentForm.payment_method} onValueChange={(value) => setPaymentForm({...paymentForm, payment_method: value})}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                    <SelectItem value="Credit Card">Credit Card</SelectItem>
-                    <SelectItem value="Wire Transfer">Wire Transfer</SelectItem>
-                    <SelectItem value="Check">Check</SelectItem>
-                    <SelectItem value="Cash">Cash</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="due_date">Due Date</Label>
-                <Input
-                  id="due_date"
-                  type="date"
-                  value={paymentForm.due_date}
-                  onChange={(e) => setPaymentForm({...paymentForm, due_date: e.target.value})}
-                />
-              </div>
-
-            </div>
-
-            <div className="space-y-4 mb-4">
-              <div className="space-y-2">
-                <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
-                  value={paymentForm.description}
-                  onChange={(e) => setPaymentForm({...paymentForm, description: e.target.value})}
-                  placeholder="Payment description..."
-                  rows={3}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="notes">Notes</Label>
-                <Textarea
-                  id="notes"
-                  value={paymentForm.notes}
-                  onChange={(e) => setPaymentForm({...paymentForm, notes: e.target.value})}
-                  placeholder="Internal notes..."
-                  rows={2}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="tags">Tags</Label>
-                <Input
-                  id="tags"
-                  value={paymentForm.tags}
-                  onChange={(e) => setPaymentForm({...paymentForm, tags: e.target.value})}
-                  placeholder="Enter tags separated by commas"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setShowCreateDialog(false)}>
-                Cancel
-              </Button>
-              <Button type="submit">
-                Create Payment
-              </Button>
-            </DialogFooter>
-          </form>
+      <Dialog open={!!detail} onOpenChange={open=>{if(!open)setDetail(null)}}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Payment details</DialogTitle></DialogHeader>
+          {detail && <>
+            {'payment_name' in detail ? <>
+              <strong>{detail.payment_name}</strong>
+              <p>{detail.deal_title}  /  {detail.client_name}</p>
+              <p>Due {formatDate(detail.due_date)}  /  {formatCurrency(detail.scheduled_amount,detail.currency)}</p>
+              <p>Net collected {formatCurrency(detail.paid_amount,detail.currency)}</p>
+              <p>Credits {formatCurrency(detail.credit_amount,detail.currency)}</p>
+              <p>Outstanding {formatCurrency(detail.remaining_amount,detail.currency)}</p>
+            </> : <>
+              <strong className="break-all">{detail.payment_number}</strong>
+              <p>{detail.deal_name}  /  {detail.client_name}</p>
+              <p>{detail.payment_method}  /  {formatDate(detail.payment_date)}  /  {formatCurrency(detail.total_amount,detail.currency)}</p>
+              <p>{detail.description}</p>
+            </>}
+            <p className="whitespace-pre-wrap break-words">{detail.notes}</p>
+            {detail.deal_id && can('deals.view') && <Button onClick={()=>navigate('/deals/'+detail.deal_id)}>Open deal</Button>}
+          </>}
         </DialogContent>
       </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center">
-              <Trash2 className="h-5 w-5 mr-2 text-red-600" />
-              Delete Payment
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete payment "{paymentToDelete?.payment_number}"?
-              This action cannot be undone and will permanently remove the payment record.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeletePayment} className="bg-red-600 hover:bg-red-700">
-              Delete Payment
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Dialog open={showCreateDialog} onOpenChange={open=>{if(!saving)setShowCreateDialog(open)}}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-auto">
+          <DialogHeader><DialogTitle>Record a payment</DialogTitle></DialogHeader>
+          {eligible.length===0 ? <p>No outstanding installments are available. A won deal is required.</p> :
+          <form onSubmit={handleCreatePayment} className="space-y-4">
+            <Label htmlFor="receipt-schedule">Client, deal and installment</Label>
+            <select id="receipt-schedule" className="w-full border rounded-md p-2" required value={receipt.payment_schedule_id}
+              onChange={event=>setReceipt({...receipt,payment_schedule_id:event.target.value,amount:''})}>
+              <option value="">Select an outstanding installment</option>
+              {eligible.map(s=><option key={s.id} value={s.payment_schedule_id}>
+                {s.client_name}  /  {s.deal_title || s.deal_number}  /  {s.payment_name}  /  {formatCurrency(s.remaining_amount,s.currency)}  /  #{s.id}
+              </option>)}
+            </select>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div><Label htmlFor="receipt-amount">Amount received {installment?.currency}</Label>
+                <Input id="receipt-amount" type="number" required min="0.01" step="0.01" max={installment?.remaining_amount} value={receipt.amount}
+                  onChange={event=>setReceipt({...receipt,amount:event.target.value})}/></div>
+              <div><Label htmlFor="receipt-date">Date received</Label>
+                <Input id="receipt-date" type="date" required max={cairoDate()} value={receipt.paid_date}
+                  onChange={event=>setReceipt({...receipt,paid_date:event.target.value})}/></div>
+              <div><Label htmlFor="receipt-method">Payment method</Label>
+                <select id="receipt-method" className="w-full border rounded-md p-2" required value={receipt.method} onChange={event=>setReceipt({...receipt,method:event.target.value})}>
+                  <option value="">Select method</option><option value="bank_transfer">Bank Transfer</option>
+                  <option value="card">Card</option><option value="cheque">Cheque</option><option value="cash">Cash</option>
+                </select></div>
+              <div><Label htmlFor="receipt-invoice">Invoice number</Label><Input id="receipt-invoice" value={receipt.invoice_number} onChange={event=>setReceipt({...receipt,invoice_number:event.target.value})}/></div>
+            </div>
+            <Label htmlFor="receipt-description">Description</Label>
+            <Input id="receipt-description" value={receipt.description} onChange={event=>setReceipt({...receipt,description:event.target.value})}/>
+            <Label htmlFor="receipt-notes">Internal notes</Label>
+            <Textarea id="receipt-notes" value={receipt.notes} onChange={event=>setReceipt({...receipt,notes:event.target.value})}/>
+            <Label htmlFor="receipt-tags">Tags (comma separated)</Label>
+            <Input id="receipt-tags" value={receipt.tags} onChange={event=>setReceipt({...receipt,tags:event.target.value})}/>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={saving} onClick={()=>setShowCreateDialog(false)}>Cancel</Button>
+              <Button type="submit" disabled={!installment||saving}>{saving?'Saving...':'Record payment'}</Button>
+            </DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

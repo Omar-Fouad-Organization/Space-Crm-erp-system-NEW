@@ -1,3 +1,4 @@
+import {copyLink,openWebLink,webUrl} from '@/lib/recordActions';
 import {MeetingCalendar} from '@/components/workspace/MeetingCalendar';
 import {useExhibitionField} from '@/components/forms/useExhibitionField';
 import {exportCsv} from '@/crm/api';
@@ -295,8 +296,8 @@ const Meetings = () => {
 
   const handleJoinMeeting = (meetingId: string) => {
     const meeting = meetings.find(m => m.id === meetingId);
-    if (meeting?.meetingUrl) {
-      window.open(meeting.meetingUrl, '_blank');
+    if (webUrl(meeting?.meetingUrl)) {
+      openWebLink(meeting.meetingUrl);
       toast({
         title: "Joining Meeting",
         description: `Opening ${meeting.title} in new tab`,
@@ -806,7 +807,7 @@ const Meetings = () => {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => window.open(meeting.meetingUrl, '_blank')}
+                              onClick={() => openWebLink(meeting.meetingUrl)}
                               className="h-6 px-2"
                             >
                               <ExternalLink className="h-3 w-3 mr-1" />
@@ -870,7 +871,7 @@ const Meetings = () => {
                           </Button>
                         </>
                       )}
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="sm">
                             <MoreHorizontal className="h-4 w-4" />
@@ -916,7 +917,7 @@ const Meetings = () => {
                             Send Reminder
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem>
+                          <DropdownMenuItem disabled={!webUrl(meeting.meetingUrl)} onClick={()=>void copyLink(meeting.meetingUrl)}>
                             <Copy className="h-4 w-4 mr-2" />
                             Copy Meeting Link
                           </DropdownMenuItem>
@@ -1450,7 +1451,7 @@ const Meetings = () => {
                 </div>
                 <div>
                   {selectedMeeting.meetingUrl && (
-                    <Button onClick={() => window.open(selectedMeeting.meetingUrl, '_blank')}>
+                    <Button onClick={() => openWebLink(selectedMeeting.meetingUrl)}>
                       <Video className="h-4 w-4 mr-2" />
                       Join Meeting
                     </Button>

@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {linkedBoothDeal,moneyGroups,totalsLabel,exhibitionProjection,dashboardProjection,dashboardRecords,metricLabel,dealPricingPreview} from '../src/lib/commercialViews.ts';
+import {installmentTiming,amountBreakdown,linkedBoothDeal,moneyGroups,totalsLabel,exhibitionProjection,dashboardProjection,dashboardRecords,metricLabel,dealPricingPreview} from '../src/lib/commercialViews.ts';
 
 test('commission preview uses negotiated net without VAT and retains the legacy basis when inactive',()=>{
  assert.deepEqual(dealPricingPreview('1000','10','14','5',true),{discount_amount:'100.00',tax_amount:'126.00',total_amount:'1026.00',commission_amount:'45.00'});
@@ -56,4 +56,37 @@ test('active commercial detail and dashboard routes consume the corrected projec
 
 test('commercial projection repairs preserve original classes and field structure',()=>{
  for(const name of ['Dashboard','BoothDetail','ExpoDetail','Sponsorship','BoothsPage']){const path='src/pages/'+name+'.tsx';const before=execFileSync('git',['show','8533075f5c759eb1b531ecd9b7211c1141415ffc:'+path],{encoding:'utf8'});assert.deepEqual(fs.readFileSync(path,'utf8').match(/className="[^"]*"/g),before.match(/className="[^"]*"/g),path);}
+});
+
+test('receipt analysis separates currencies and flags missing values without inventing data',()=>{
+ const rows=[{period:'2026-01',currency:'EGP',amount:'10.10'},{period:'2026-01',currency:'EGP',amount:'2.20'},{period:'2026-01',currency:'USD',amount:40}];
+ const result=amountBreakdown(rows,r=>r.period,'amount');
+ assert.equal(result.length,1);
+ assert.equal(result[0].count,3);
+ assert.match(result[0].total,/12\.30.*40\.00/);
+ assert.deepEqual(amountBreakdown([],()=>'', 'amount'),[]);
+ assert.equal(amountBreakdown([{amount:5}],()=>'', 'amount')[0].total,'Not available');
+});
+test('installment urgency follows server balances and civil dates, including partial, credited and non-won schedules',()=>{
+ const timing=(day,extra={})=>installmentTiming({due_date:'2026-12-'+day,remaining_amount:10,payment_status:'Pending',...extra},'2026-12-01');
+ assert.deepEqual(timing('01'),{days_until_due:0,urgency_status:'Due Soon'});
+ assert.equal(timing('08').urgency_status,'Due Soon');
+ assert.equal(timing('09').urgency_status,'Upcoming');
+ assert.equal(timing('31').urgency_status,'Upcoming');
+ assert.equal(timing('08',{due_date:'2027-01-01'}).urgency_status,'Future');
+ assert.equal(timing('08',{due_date:'2026-11-30',payment_status:'Overdue'}).urgency_status,'Overdue');
+ for(const extra of [{remaining_amount:0},{won:false},{due_date:null}]) assert.deepEqual(timing('08',extra),{days_until_due:null,urgency_status:undefined});
+});
+
+test('receipt actions keep native modal focus ownership with the details or record dialog',()=>{
+ const page=fs.readFileSync('src/pages/Payments.tsx','utf8');
+ assert.equal(page.match(/<DropdownMenu modal=\{false\}>/g)?.length,2);
+ assert.ok(!/Mark as Pending|Delete Payment|Edit Payment|PAY-2026|155000/.test(page));
+ assert.match(page,/payment_schedule_id:.*payment_schedule_id/);
+ assert.match(page,/max=\{installment\?\.remaining_amount\}/);
+});
+test('client creation and editing share country choices, including Egypt',async()=>{
+ const {countries}=await import('../src/lib/clientCountries.ts');
+ assert.ok(countries.some(c=>c.code==='EG' && c.name==='Egypt'));
+ for(const dialog of ['CreateClientDialog','EditClientDialog'])assert.ok(fs.readFileSync('src/components/forms/'+dialog+'.tsx','utf8').includes('@/lib/clientCountries'));
 });

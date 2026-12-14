@@ -16,14 +16,7 @@ export const PageGuard: React.FC<PageGuardProps> = ({
   requiredRole,
   fallback = null
 }) => {
-  // For now, we'll just return the children
-  // In a real implementation, you would check user permissions and page access here
-  // This could integrate with your authentication system to verify:
-  // - User is authenticated
-  // - User has access to the required page
-  // - User has the required permissions/role
-
-  const {user,hasPageAccess,hasRole}=useAuth();
-  if(!user||(requiredPage&&!hasPageAccess(requiredPage))||(requiredRole&&!hasRole(requiredRole)))return <>{fallback}</>;
+  const {user,hasPageAccess,hasRole,can}=useAuth();
+  if(!user||(requiredPermission&&!can(requiredPermission))||(requiredPage&&!hasPageAccess(requiredPage))||(requiredRole&&!hasRole(requiredRole)))return <>{fallback}</>;
   return <>{children}</>;
 };

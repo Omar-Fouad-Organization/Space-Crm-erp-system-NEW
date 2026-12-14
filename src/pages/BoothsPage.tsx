@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import {WorkflowLinks} from '@/components/workspace/WorkflowLinks';
 import {moneyGroups,totalsLabel} from '@/lib/commercialViews';
 import {authorizeExport} from '@/crm/api';
@@ -57,6 +58,8 @@ import {
 const Booths = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
+  const [query]=useSearchParams();
+  const eventId=query.get('exhibition');
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all-status");
   const [typeFilter, setTypeFilter] = useState("all-types");
@@ -227,6 +230,7 @@ const Booths = () => {
 
   // Filter booths based on search and filters
   const filteredBooths = booths.filter(booth => {
+    if(eventId&&String(booth.exhibition_id)!==eventId)return false;
     const matchesSearch = !searchTerm ||
       booth.booth_code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       booth.booth_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -309,7 +313,8 @@ const Booths = () => {
             <h1 className="text-3xl font-bold text-gray-900">
               <Building2 className="inline-block h-8 w-8 mr-3 text-blue-600" />
               Booth Management
-            </h1><WorkflowLinks sections={["floorplan"]}/>
+            </h1>{eventId&&<Button variant="link" onClick={()=>navigate('/booths')}>Show all exhibitions</Button>}
+        <WorkflowLinks sections={["floorplan"]}/>
 
             <p className="text-gray-600 mt-1">
               Manage exhibition booths, assignments, and availability
@@ -638,7 +643,7 @@ const Booths = () => {
                     </div>
 
                     <div className="flex items-center space-x-2">
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <Button
                             variant="ghost"
@@ -804,7 +809,7 @@ const Booths = () => {
                       </Button>
                     </div>
 
-                    <DropdownMenu>
+                    <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="sm">
                           <MoreHorizontal className="h-4 w-4" />

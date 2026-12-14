@@ -41,9 +41,17 @@ class SalesLedgerFixture
         $client = $c->save('clients', ['name' => $fixtureLabel ? $fixtureLabel.' customer' : ($entityCode === 'SYNTH_SALES' ? 'Synthetic sales customer' : 'Synthetic historical customer'), 'contact_person' => 'Synthetic contact', 'email' => 'sales@example.test', 'type' => 'exhibitor', 'status' => 'active'], $this->maker);
         $event = $c->save('exhibitions', ['name' => 'Synthetic sales event', 'start_date' => '2027-01-01', 'end_date' => '2027-01-03', 'location' => 'Synthetic venue', 'currency' => 'EGP', 'status' => 'planning'], $this->maker);
         $booth = $c->save('booths', ['name' => 'Synthetic sales booth', 'exhibition_id' => $event['id'], 'size_sqm' => '20', 'price' => '10000', 'currency' => 'EGP'], $this->maker);
-        $deal = $c->save('deals', ['name' => $fixtureLabel ? $fixtureLabel.' deal' : ($entityCode === 'SYNTH_SALES' ? 'Synthetic sales deal' : 'Synthetic historical customer deal'), 'client_id' => $client['id'], 'exhibition_id' => $event['id'], 'booth_id' => $booth['id'],
-            'salesperson_id' => $this->maker->id, 'type' => 'booth', 'currency' => 'EGP', 'base_price' => '10000', 'discount_percentage' => '10',
-            'tax_percentage' => '14', 'amount' => '10260', 'commission_percentage' => $commissionRate, 'status' => 'closed_won'], $this->maker);
+        // Model the original policy for synthetic pre-cutover deals without trusting a client rate.
+        $key = 'crm.resources.deals.fields.commission_percentage.default';
+        $current = config($key);
+        try {
+            config([$key => $commissionRate]);
+            $deal = $c->save('deals', ['name' => $fixtureLabel ? $fixtureLabel.' deal' : ($entityCode === 'SYNTH_SALES' ? 'Synthetic sales deal' : 'Synthetic historical customer deal'), 'client_id' => $client['id'], 'exhibition_id' => $event['id'], 'booth_id' => $booth['id'],
+                'salesperson_id' => $this->maker->id, 'type' => 'booth', 'currency' => 'EGP', 'base_price' => '10000', 'discount_percentage' => '10',
+                'tax_percentage' => '14', 'amount' => '10260', 'status' => 'closed_won'], $this->maker);
+        } finally {
+            config([$key => $current]);
+        }
         $this->deal = $deal['id'];
         $this->invoiceRef = $c->save('invoices', ['name' => $fixtureLabel ? $fixtureLabel.' invoice' : ($entityCode === 'SYNTH_SALES' ? 'Synthetic internal invoice reference' : 'Synthetic historical customer invoice'), 'deal_id' => $this->deal, 'due_date' => '2027-01-01'], $this->maker)['id'];
         $this->schedule = $c->save('payment_schedules', ['name' => $fixtureLabel ? $fixtureLabel.' installment' : ($entityCode === 'SYNTH_SALES' ? 'Synthetic installment' : 'Synthetic historical customer installment'), 'deal_id' => $this->deal, 'amount' => '10260', 'due_date' => '2027-01-01'], $this->maker)['id'];

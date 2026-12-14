@@ -17,7 +17,7 @@ const routePermissions: Record<string, string | null> = {
   exhibitors: 'deals.view', payments: 'payments.view', invoices: 'invoices.view', proposals: 'proposals.view', meetings: 'meetings.view',
   hr: 'employees.view', contracts: 'documents.view', chat: 'channels.view', analytics: 'deals.view',
   advanced: 'advanced.view', settings: 'system.settings', 'user-testing': 'system.diagnostics',
-  performance: 'system.diagnostics', design: 'system.settings', 'modern-delete': 'system.settings',
+  performance: 'system.diagnostics',
   notifications: null, profile: null, search: null, help: null, workspace: null,
 };
 export function routePermission(path: string): string | null {

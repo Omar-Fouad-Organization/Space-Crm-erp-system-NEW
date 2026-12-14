@@ -103,7 +103,7 @@ class WorkflowTest extends TestCase
             ->assertCreated()
             ->json("data");
     }
-    private function cycle(string $suffix = "", bool $won = true): array
+    private function cycle(string $suffix = "", bool $won = true, ?User $creator = null): array
     {
         $client = $this->record("clients", [
             "name" => "Client " . $suffix,
@@ -142,7 +142,9 @@ class WorkflowTest extends TestCase
             "status" => $won ? "closed_won" : "talking",
             "commission_percentage" => "5",
         ];
+        $this->actingAs($creator ?? $this->sales);
         $deal = $this->record("deals", $payload);
+        $this->actingAs($this->admin);
         $schedule = $this->record("payment_schedules", [
             "name" => "Installment " . $suffix,
             "deal_id" => $deal["id"],
@@ -220,6 +222,11 @@ class WorkflowTest extends TestCase
             "amount" => "200",
         ]);
         $this->approve($credit)->assertOk();
+        // The installment already carries 500 in net receipts plus 200 in credits.
+        $this->putJson('/api/records/payment_schedules/'.$f['schedule']['id'], [
+            'name' => 'Retain the credited installment', 'deal_id' => $f['deal']['id'],
+            'amount' => '699.99', 'due_date' => $f['schedule']['due_date'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('amount');
         $this->getJson("/api/records/payment_schedules/" . $f["schedule"]["id"])
             ->assertJsonPath("data.remaining_amount", "300.00")
             ->assertJsonPath("data.credit_amount", "200.00");
@@ -283,6 +290,8 @@ class WorkflowTest extends TestCase
             ->assertOk()
             ->assertJsonPath("metrics.payments_collected", "800.00")
             ->assertJsonPath("metrics.commission_paid", "40.00");
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('totals.0.received', '800.00');
+        $this->assertCount(5, $this->getJson('/api/workspace/cash-movements')->assertOk()->json('data'));
     }
     public function test_correction_rejects_cross_deal_references_and_credit_overallocation(): void
     {
@@ -336,10 +345,22 @@ class WorkflowTest extends TestCase
             "amount" => "750.00",
             "discount_percentage" => "25.00",
         ]);
+        $this->postJson('/api/workspace/requests', [
+            'kind'=>'commission_rate','deal_id'=>$f['deal']['id'],'reason'=>'Unfinished transaction',
+            'payload'=>['commission_percentage'=>'12'],
+        ])->assertUnprocessable();
+        $this->putJson('/api/records/deals/'.$f['deal']['id'], [
+            ...$f['payload'], 'amount'=>'750', 'discount_percentage'=>'25', 'status'=>'closed_won',
+        ])->assertOk();
         $rate = $this->request("commission_rate", $f, [
             "payload" => ["commission_percentage" => "12"],
         ]);
-        $this->approve($rate)->assertOk();
+        $this->approve($rate)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role'=>'finance','status'=>'active']));
+        $this->postJson('/api/workspace/requests/'.$rate['id'].'/review', [
+            'decision'=>'approved','review_note'=>'Reviewed commission exception',
+        ])->assertOk();
+        $this->actingAs($this->admin);
         $this->assertDatabaseHas("commissions", [
             "deal_id" => $f["deal"]["id"],
             "amount" => "120.00",
@@ -403,10 +424,7 @@ class WorkflowTest extends TestCase
     public function test_own_and_team_scope_apply_to_lists_details_links_timeline_and_pagination(): void
     {
         $f = $this->cycle("OWN");
-        $other = $this->cycle("OTHER");
-        DB::table("deals")
-            ->where("id", $other["deal"]["id"])
-            ->update(["salesperson_id" => $this->manager->id]);
+        $other = $this->cycle("OTHER", true, $this->manager);
         DB::table("users")
             ->where("id", $this->sales->id)
             ->update(["record_scope" => "own"]);

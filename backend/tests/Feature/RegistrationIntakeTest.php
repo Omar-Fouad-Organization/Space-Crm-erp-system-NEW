@@ -124,6 +124,24 @@ class RegistrationIntakeTest extends TestCase
         $control['dates_approved']=true;$control['visit_dates']=['2027-01-02'];$this->staff('controls',$control,'PUT')->assertOk();
         $this->service('controls',[])->assertOk()->assertJsonPath('controls.visitor.open',true);
     }
+    public function test_enquiries_and_closed_visitor_forms_can_be_saved_without_inventing_visit_dates(): void
+    {
+        $this->actingAs($this->admin);
+        $control=['version'=>0,'type'=>'general','enabled'=>true,'dates_approved'=>false,'visit_dates'=>[],
+            'timezone'=>'Africa/Cairo','policy_version'=>'policy-1','privacy_notice_en'=>'Notice','privacy_notice_ar'=>'إشعار'];
+        $this->staff('controls',$control,'PUT')->assertOk();
+        $this->service('controls',[])->assertOk()->assertJsonPath('controls.general.open',true);
+        DB::table('registration_controls')->where('type','general')->update(['policy_version'=>'phase12-synthetic-v1']);
+        $this->service('controls',[])->assertOk()->assertJsonPath('controls.general.open',false)
+            ->assertJsonPath('controls.general.policy_version',null)->assertJsonPath('controls.general.privacy_notice_en',null);
+        $control['type']='visitor';
+        $control['dates_approved']=true;
+        $this->staff('controls',$control,'PUT')->assertUnprocessable();
+        $control['enabled']=false;
+        $control['dates_approved']=false;
+        $this->staff('controls',$control,'PUT')->assertOk();
+        $this->service('controls',[])->assertOk()->assertJsonPath('controls.visitor.open',false);
+    }
     public function test_assignment_rejects_unpermitted_staff_and_export_neutralizes_formulas(): void
     {
         $e=$this->envelope();$e['payload']['name']='=HYPERLINK("bad")';$e['source_hash']=IntakePayload::hash($e['payload']);

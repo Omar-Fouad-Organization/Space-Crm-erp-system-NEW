@@ -1,3 +1,9 @@
+import {useAuth} from '@/contexts/AuthContext';
+import {useNavigate,useSearchParams} from 'react-router-dom';
+import {exportCsv} from '@/crm/api';
+import {openWebLink,webUrl} from '@/lib/recordActions';
+import {moneyGroups,totalsLabel,stage} from '@/lib/commercialViews';
+import {EditClientDialog} from '@/components/forms/EditClientDialog';
 import {all as apiAll} from '@/services/laravelClient';
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,7 +49,9 @@ interface Exhibitor {
   status: 'active' | 'inactive' | 'pending' | 'blacklisted';
   rating: number;
   total_exhibitions: number;
-  total_spent: number;
+  total_spent: string;
+  client: any;
+  won: any[];
   last_exhibition: string;
   next_exhibition?: string;
   booth_preferences: string[];
@@ -51,11 +59,6 @@ interface Exhibitor {
   created_at: string;
   notes?: string;
 }
-
-const industries = [
-  'Technology', 'Healthcare', 'Finance', 'Manufacturing', 'Retail',
-  'Education', 'Energy', 'Transportation', 'Real Estate', 'Food & Beverage'
-];
 
 const companySizes = [
   { value: 'startup', label: 'Startup (1-10)', color: 'bg-purple-100 text-purple-800' },
@@ -74,7 +77,11 @@ const exhibitorStatuses = [
 
 export default function Exhibitors() {
   const { toast } = useToast();
-  const { formatAmount } = useCurrency();
+  const {can}=useAuth();
+  const navigate=useNavigate();
+  const [query]=useSearchParams();
+  const eventId=query.get('exhibition');
+  const [editing,setEditing]=useState<any>(null);
   const [exhibitors, setExhibitors] = useState<Exhibitor[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -82,108 +89,42 @@ export default function Exhibitors() {
   const [industryFilter, setIndustryFilter] = useState('all');
   const [sizeFilter, setSizeFilter] = useState('all');
 
-  // Mock data
-  const mockExhibitors: Exhibitor[] = [
-    {
-      id: '1',
-      company_name: 'EcoTech Solutions',
-      contact_person: 'John Smith',
-      email: 'john.smith@ecotech.com',
-      phone: '+1-555-0101',
-      website: 'https://ecotech.com',
-      industry: 'Technology',
-      company_size: 'medium',
-      status: 'active',
-      rating: 4.8,
-      total_exhibitions: 12,
-      total_spent: 285000,
-      last_exhibition: '2024-01-15',
-      next_exhibition: '2024-03-15',
-      booth_preferences: ['Premium Location', 'Corner Booth', 'Large Space'],
-      special_requirements: 'High power requirements for demo equipment',
-      created_at: '2022-03-15T10:00:00Z',
-      notes: 'Excellent exhibitor, always pays on time, great booth presentation'
-    },
-    {
-      id: '2',
-      company_name: 'Green Energy Alliance',
-      contact_person: 'Sarah Wilson',
-      email: 'sarah.wilson@greenenergy.com',
-      phone: '+1-555-0102',
-      website: 'https://greenenergy.com',
-      industry: 'Energy',
-      company_size: 'large',
-      status: 'active',
-      rating: 4.6,
-      total_exhibitions: 8,
-      total_spent: 420000,
-      last_exhibition: '2024-01-10',
-      next_exhibition: '2024-04-20',
-      booth_preferences: ['Premium Location', 'High Traffic Area'],
-      created_at: '2022-06-20T14:30:00Z',
-      notes: 'Major sponsor, prefers platinum packages'
-    },
-    {
-      id: '3',
-      company_name: 'Innovation Corp',
-      contact_person: 'Michael Chen',
-      email: 'michael.chen@innovation.com',
-      phone: '+1-555-0103',
-      industry: 'Technology',
-      company_size: 'startup',
-      status: 'pending',
-      rating: 4.2,
-      total_exhibitions: 3,
-      total_spent: 45000,
-      last_exhibition: '2023-11-15',
-      booth_preferences: ['Standard Location', 'Budget Friendly'],
-      created_at: '2023-08-10T09:15:00Z',
-      notes: 'New exhibitor, needs guidance on booth setup'
-    },
-    {
-      id: '4',
-      company_name: 'Sustainable Systems Inc',
-      contact_person: 'Emily Rodriguez',
-      email: 'emily.rodriguez@sustainable.com',
-      phone: '+1-555-0104',
-      website: 'https://sustainable.com',
-      industry: 'Manufacturing',
-      company_size: 'medium',
-      status: 'active',
-      rating: 4.9,
-      total_exhibitions: 15,
-      total_spent: 380000,
-      last_exhibition: '2024-01-08',
-      next_exhibition: '2024-05-10',
-      booth_preferences: ['Eco-Friendly Setup', 'Premium Location'],
-      special_requirements: 'Sustainable materials only, no plastic displays',
-      created_at: '2021-11-30T16:45:00Z',
-      notes: 'Long-term partner, sustainability focused'
-    },
-    {
-      id: '5',
-      company_name: 'Future Tech Ltd',
-      contact_person: 'David Brown',
-      email: 'david.brown@futuretech.com',
-      phone: '+1-555-0105',
-      industry: 'Technology',
-      company_size: 'small',
-      status: 'inactive',
-      rating: 3.8,
-      total_exhibitions: 5,
-      total_spent: 125000,
-      last_exhibition: '2023-09-20',
-      booth_preferences: ['Standard Location'],
-      created_at: '2023-01-15T11:20:00Z',
-      notes: 'Has not participated in recent exhibitions'
-    }
-  ];
-
   useEffect(() => {
-    loadExhibitors();
-  }, []);
+    let active=true;
+    void loadExhibitors(()=>active);
+    return ()=>{active=false;};
+  }, [eventId]);
 
-  const loadExhibitors = async()=>{setLoading(true);try{const [clients,deals,expos]=await Promise.all([apiAll('clients'),apiAll('deals'),apiAll('exhibitions')]);setExhibitors(clients.map(client=>{const linked=deals.filter(d=>d.client_id===client.id),events=expos.filter(e=>linked.some(d=>d.exhibition_id===e.id)),today=new Date().toISOString().slice(0,10),past=events.filter(e=>e.end_date<today).sort((a,b)=>b.end_date.localeCompare(a.end_date)),next=events.filter(e=>e.start_date>=today).sort((a,b)=>a.start_date.localeCompare(b.start_date));return{id:client.id,company_name:client.company||client.name,contact_person:client.contact_person||'',email:client.email||'',phone:client.phone||'N/A',website:client.website,industry:client.industry||'N/A',company_size:({'1-10':'startup','11-50':'small','51-200':'medium','201-500':'large','501-1000':'large','1000+':'enterprise'} as any)[client.company_size]||client.company_size||'',status:client.status==='Inactive'?'inactive':linked.length?'active':'pending',rating:Number(client.rating||0),total_exhibitions:events.length,total_spent:linked.filter(d=>d.status==='Closed Won'&&d.currency==='EGP').reduce((n,d)=>n+Number(d.deal_value),0),last_exhibition:past[0]?.end_date||'',next_exhibition:next[0]?.start_date,booth_preferences:client.booth_preferences||[],special_requirements:client.special_requirements||'',created_at:client.created_at,notes:client.notes||''};}) as Exhibitor[]);}catch(error){setExhibitors([]);toast({title:'Exhibitors unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoading(false);}};
+  const loadExhibitors = async (active=()=>true) => {
+    setLoading(true);
+    try {
+      const [clients,deals,expos]=await Promise.all([
+        apiAll('clients'),apiAll('deals'),can('exhibitions.view')?apiAll('exhibitions'):Promise.resolve([])
+      ]);
+      if(!active())return;
+      const today=new Date().toISOString().slice(0,10);
+      const rows=clients.flatMap(client=>{
+        const linked=deals.filter(d=>d.client_id===client.id&&d.deal_type==='booth'&&(!eventId||eventId===d.exhibition_id));
+        const won=linked.filter(d=>stage(d)==='closed_won');
+        if(eventId ? !won.length : client.type!=='Exhibitor'&&!won.length)return [];
+        const events=expos.filter(e=>won.some(d=>d.exhibition_id===e.id));
+        const past=events.filter(e=>e.end_date<today).sort((a,b)=>b.end_date.localeCompare(a.end_date));
+        const next=events.filter(e=>e.start_date>=today).sort((a,b)=>a.start_date.localeCompare(b.start_date));
+        return [{id:client.id,client,won,company_name:client.company||client.name,contact_person:client.contact_person||'',
+          email:client.email||'',phone:client.phone||'N/A',website:client.website,industry:client.industry||'N/A',
+          company_size:({'1-10':'startup','11-50':'small','51-200':'medium','201-500':'large','501-1000':'large','1000+':'enterprise'} as any)[client.company_size]||client.company_size||'',
+          status:client.status==='Inactive'?'inactive':won.length?'active':'pending',rating:client.rating==null?null:Number(client.rating),
+          total_exhibitions:new Set(won.map(d=>d.exhibition_id)).size,total_spent:totalsLabel(moneyGroups(won)),
+          last_exhibition:past[0]?.end_date||'',next_exhibition:next[0]?.start_date,
+          booth_preferences:Array.isArray(client.booth_preferences)?client.booth_preferences:[],special_requirements:client.special_requirements||'',
+          created_at:client.created_at,notes:client.notes||''}];
+      });
+      setExhibitors(rows as Exhibitor[]);
+    }catch(error){
+      if(active()){setExhibitors([]);toast({title:'Exhibitors unavailable',description:(error as Error).message,variant:'destructive'});}
+    }finally{if(active())setLoading(false);}
+  };
+  const industries=[...new Set(exhibitors.map(e=>e.industry))].sort();
 
   const filteredExhibitors = exhibitors.filter(exhibitor => {
     const matchesSearch = exhibitor.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -222,8 +163,9 @@ export default function Exhibitors() {
   // Calculate summary statistics
   const totalExhibitors = exhibitors.length;
   const activeExhibitors = exhibitors.filter(e => e.status === 'active').length;
-  const totalRevenue = exhibitors.reduce((sum, e) => sum + e.total_spent, 0);
-  const avgRating = exhibitors.reduce((sum, e) => sum + e.rating, 0) / exhibitors.length || 0;
+  const totalRevenue=totalsLabel(moneyGroups(exhibitors.flatMap(e=>e.won)));
+  const rated=exhibitors.filter(e=>Number.isFinite(e.rating));
+  const avgRating=rated.length?rated.reduce((sum,e)=>sum+e.rating,0)/rated.length:null;
 
   if (loading) {
     return (
@@ -242,10 +184,11 @@ export default function Exhibitors() {
 
   return (
     <div className="space-y-6">
+      <EditClientDialog isOpen={!!editing} client={editing} onClose={()=>setEditing(null)} onSuccess={()=>{setEditing(null);void loadExhibitors();}}/>
       <div className="space-y-6">
 
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
 
           <div>
 
@@ -256,24 +199,22 @@ export default function Exhibitors() {
             </h1>
 
             <p className="text-muted-foreground mt-2">
-              Manage exhibitor relationships and partnerships
+              {eventId?'Confirmed booth clients for the selected exhibition.':'Exhibitor contacts and confirmed booth clients.'}
+              {eventId&&<Button variant="link" onClick={()=>navigate('/exhibitors')}>All exhibitors</Button>}
             </p>
 
           </div>
 
           <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm">
+                        {can('clients.export')&&<Button variant="outline" size="sm" disabled={!filteredExhibitors.length} onClick={()=>void exportCsv('clients',filteredExhibitors,['company_name','contact_person','email','phone','industry'])}>
               <Download className="h-4 w-4 mr-2" />
               Export List
-            </Button>
-            <Button onClick={loadExhibitors} variant="outline" size="sm">
+            </Button>}
+            <Button onClick={()=>void loadExhibitors()} variant="outline" size="sm">
               <RefreshCw className="h-4 w-4 mr-2" />
               {loading ? 'Loading...' : 'Refresh'}
             </Button>
-            <Button size="sm">
-              <Plus className="h-4 w-4 mr-2" />
-              Add Exhibitor
-            </Button>
+            {eventId ? can('deals.create')&&<Button size="sm" onClick={()=>navigate('/deals?create=1&exhibition='+eventId)}><Plus className="h-4 w-4 mr-2"/>New booth deal</Button> : can('clients.create')&&<Button size="sm" onClick={()=>navigate('/clients?create=1')}><Plus className="h-4 w-4 mr-2"/>Add Exhibitor</Button>}
           </div>
 
         </div>
@@ -294,7 +235,7 @@ export default function Exhibitors() {
                     {totalExhibitors}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Registered companies
+                    Exhibitor contacts
                   </p>
                 </div>
 
@@ -319,7 +260,7 @@ export default function Exhibitors() {
                     {activeExhibitors}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {((activeExhibitors / totalExhibitors) * 100).toFixed(1)}% active
+                    {totalExhibitors?((activeExhibitors / totalExhibitors) * 100).toFixed(1):0}% active
                   </p>
                 </div>
 
@@ -341,10 +282,10 @@ export default function Exhibitors() {
                     Total Revenue
                   </p>
                   <p className="text-2xl font-bold">
-                    {formatAmount(totalRevenue)}
+                    {totalRevenue}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Lifetime value
+                    Won booth deals
                   </p>
                 </div>
 
@@ -366,10 +307,10 @@ export default function Exhibitors() {
                     Avg Rating
                   </p>
                   <p className="text-2xl font-bold">
-                    {avgRating.toFixed(1)}
+                    {avgRating?.toFixed(1)??'Not rated'}
                   </p>
                   <div className="flex items-center space-x-1">
-                    {renderStars(avgRating)}
+                    {avgRating!==null&&renderStars(avgRating)}
                   </div>
                 </div>
 
@@ -448,10 +389,7 @@ export default function Exhibitors() {
                     ? 'Try adjusting your search criteria or filters.'
                     : 'Get started by adding your first exhibitor.'}
                 </p>
-                <Button>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Exhibitor
-                </Button>
+                {eventId ? can('deals.create')&&<Button size="sm" onClick={()=>navigate('/deals?create=1&exhibition='+eventId)}><Plus className="h-4 w-4 mr-2"/>New booth deal</Button> : can('clients.create')&&<Button size="sm" onClick={()=>navigate('/clients?create=1')}><Plus className="h-4 w-4 mr-2"/>Add Exhibitor</Button>}
               </CardContent>
             </Card>
           ) : (
@@ -532,7 +470,7 @@ export default function Exhibitors() {
                               <div className="flex items-center space-x-2">
                                 <DollarSign className="h-4 w-4 text-muted-foreground" />
                                 <span className="text-muted-foreground">
-                                  {formatAmount(exhibitor.total_spent)} spent
+                                  {exhibitor.total_spent} in won booth deals
                                 </span>
                               </div>
 
@@ -546,7 +484,7 @@ export default function Exhibitors() {
                                 <div className="flex items-center space-x-1">
                                   {renderStars(exhibitor.rating)}
                                   <span className="text-sm font-medium">
-                                    {exhibitor.rating.toFixed(1)}
+                                    {exhibitor.rating?.toFixed(1)??'Not rated'}
                                   </span>
                                 </div>
                               </div>
@@ -593,17 +531,17 @@ export default function Exhibitors() {
                       </div>
 
                       <div className="flex items-center justify-end space-x-2">
-                        {exhibitor.website && (
-                          <Button variant="outline" size="sm">
+                        {webUrl(exhibitor.website) && (
+                          <Button variant="outline" size="sm" aria-label="Open company website" onClick={()=>openWebLink(exhibitor.website)}>
                             <Globe className="h-4 w-4" />
                           </Button>
                         )}
-                        <Button variant="outline" size="sm">
+                        <Button variant="outline" size="sm" aria-label="View exhibitor" onClick={()=>navigate("/clients/"+exhibitor.id)}>
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button variant="outline" size="sm">
+                        {can('clients.edit')&&<Button variant="outline" size="sm" aria-label="Edit exhibitor" onClick={()=>setEditing(exhibitor.client)}>
                           <Edit className="h-4 w-4" />
-                        </Button>
+                        </Button>}
                       </div>
 
                     </div>

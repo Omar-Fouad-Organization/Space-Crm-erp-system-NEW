@@ -24,6 +24,10 @@ class PermissionPolicy
     public function decision(string $permission, $user): array
     {
         $entry = $this->registry()[$permission] ?? null;
+        if (in_array($permission, ['workflow.commission_rate.request','workflow.commission_rate.approve'], true)
+            && !in_array($user->role, ['super_admin','finance'], true)) {
+            return ['allowed'=>false,'source'=>'protected','reason'=>'Only Super Admin and Finance may change commission rates.'];
+        }
         if (!$entry) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Unknown or future permission.'];
         if (str_starts_with($permission, 'commissions.ledger.') && (!$this->enabled() || !config('commission_ledger.enabled'))) return ['allowed' => false, 'source' => 'unavailable', 'reason' => 'Receipt-linked commission policy is inactive.'];
         if ((str_starts_with($permission,'b2b.hosted.') || str_starts_with($permission,'b2b.onsite.')) && !config('b2b.onsite_enabled')) return ['allowed'=>false,'source'=>'unavailable','reason'=>'Hosted and on-site operations are not activated.'];

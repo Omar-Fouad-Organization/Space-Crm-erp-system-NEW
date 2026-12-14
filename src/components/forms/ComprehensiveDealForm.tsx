@@ -1,3 +1,5 @@
+import {RecordSelect} from '@/components/RecordSelect';
+import {useAuth} from '@/contexts/AuthContext';
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -28,6 +30,7 @@ const ComprehensiveDealForm: React.FC<ComprehensiveDealFormProps> = ({
   onSuccess,
   onCancel
 }) => {
+  const {user} = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [closeDate, setCloseDate] = useState<Date | undefined>(
@@ -329,22 +332,14 @@ const ComprehensiveDealForm: React.FC<ComprehensiveDealFormProps> = ({
           <h3 className="font-medium text-gray-900">Assignment</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="assigned_to">Assigned To (ID)</Label>
-              <Input
-                id="assigned_to"
-                value={formData.assigned_to}
-                onChange={(e) => handleInputChange('assigned_to', e.target.value)}
-                placeholder="Enter user ID"
-              />
-            </div>
-            <div>
-              <Label htmlFor="assigned_to_name">Assigned To (Name)</Label>
-              <Input
-                id="assigned_to_name"
-                value={formData.assigned_to_name}
-                onChange={(e) => handleInputChange('assigned_to_name', e.target.value)}
-                placeholder="Enter user name"
-              />
+              <Label htmlFor="assigned_to">Assigned To</Label>
+              {user?.role === 'sales' ? <Input id="assigned_to" readOnly value={formData.assigned_to_name || (String(formData.assigned_to)===String(user.id)?user.name:"Assigned employee")}/> :
+                <RecordSelect id="assigned_to" resource="users" activeOnly salesOnly placeholder="Choose employee"
+                  value={formData.assigned_to}
+                  onChange={e => {
+                    const item = e.target.selectedOptions[0];
+                    setFormData(prev => ({...prev, assigned_to:item.value, assigned_to_name:item.dataset.name || ''}));
+                  }}/>}
             </div>
           </div>
         </div>

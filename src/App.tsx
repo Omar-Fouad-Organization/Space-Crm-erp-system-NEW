@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { CurrencyProvider } from "@/contexts/CurrencyContext";
 import { SystemSettingsProvider } from "@/contexts/SystemSettingsContext";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -34,7 +34,7 @@ import HR from "./pages/HR";
 import Documents from "./pages/Documents";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
-import {ChatPage, AnalyticsPage, AdvancedPage, NotificationsPage, SettingsPage, DiagnosticsPage, DesignPage, DeleteShowcasePage, ProfilePage, SearchPage, HelpPage} from './pages/WorkspacePages';
+import {ChatPage, AnalyticsPage, AdvancedPage, NotificationsPage, SettingsPage, DiagnosticsPage, ProfilePage, SearchPage, HelpPage} from './pages/WorkspacePages';
 
 const B2BWorkspace=lazy(()=>import('./pages/B2BWorkspace'));
 const RegistrationWorkspace=lazy(()=>import("./pages/RegistrationWorkspace"));
@@ -91,10 +91,8 @@ const App = () => (
             <Route path="advanced" element={<AdvancedPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
-            <Route path="user-testing" element={<DiagnosticsPage />} />
-            <Route path="performance" element={<DiagnosticsPage performance />} />
-            <Route path="design" element={<DesignPage />} />
-            <Route path="modern-delete" element={<DeleteShowcasePage />} />
+            <Route path="user-testing" element={<Navigate replace to="/performance"/>} />
+            <Route path="performance" element={<DiagnosticsPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="workspace" element={<WorkflowWorkspace/>}/><Route path="help" element={<HelpPage />} />

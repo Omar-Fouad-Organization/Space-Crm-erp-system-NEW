@@ -1,3 +1,5 @@
+import {copyLink,openWebLink} from '@/lib/recordActions';
+import {exportCsv} from '@/crm/api';
 import {linkedBoothDeal,exhibitionProjection,moneyLabel,totalsLabel,metricLabel,recordedMetric,type MoneyGroups} from '@/lib/commercialViews';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api} from '@/crm/api';
@@ -49,6 +51,7 @@ import {
 } from "lucide-react";
 
 interface ExpoData {
+  confirmedExhibitors: {id:string;name:string}[];
   id: string;
   expo_number: string;
   name: string;
@@ -110,7 +113,7 @@ const ExpoDetail = () => {
   const activeTab = ['overview','exhibitors','timeline','analytics',...(can('b2b.readiness.view')?['readiness']:[])].includes(requestedTab) ? requestedTab : 'overview';
   const setActiveTab = (value:string) => setSearchParams(previous => {const next=new URLSearchParams(previous);next.set('tab',value);return next;},{replace:true});
   useEffect(() => {
-    if (loading || activeTab !== 'readiness') return;
+    if (loading || activeTab === 'overview') return;
     const frame = requestAnimationFrame(() => document.getElementById('expo-detail-tabs')?.scrollIntoView({block:'start'}));
     return () => cancelAnimationFrame(frame);
   }, [activeTab, loading]);
@@ -120,7 +123,9 @@ const ExpoDetail = () => {
     return ()=>{loadVersion.current++;};
   }, [expoId]);
 
-  const loadExpoData = async()=>{const version=++loadVersion.current;setLoading(true);setExpoData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [expos,booths,deals]=await Promise.all(['exhibitions','booths','deals'].map(read));if(version!==loadVersion.current)return;const e=expos.find(e=>e.id===expoId);if(!e)throw new Error('Exhibition not found');const projection=exhibitionProjection(e,booths,deals);if(!meta.resources.deals){projection.totalRevenue=null;projection.sponsors=null as any;projection.exhibitors=null as any;}if(!meta.resources.booths){projection.totalBooths=null as any;projection.bookedBooths=null as any;projection.occupancyRate=null as any;}setExpoData({...e,...projection,attendees:recordedMetric(e.expected_visitors),tags:e.tags||[],analytics:{total_exhibitors:projection.exhibitors,total_visitors:recordedMetric(e.visitor_metrics?.registered),revenue_generated:projection.totalRevenue,satisfaction_score:recordedMetric(e.satisfaction_score),lead_conversions:recordedMetric(e.lead_conversions),networking_sessions:recordedMetric(e.networking_sessions)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Exhibition unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
+  const loadExpoData = async()=>{const version=++loadVersion.current;setLoading(true);setExpoData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [expos,booths,deals]=await Promise.all(['exhibitions','booths','deals'].map(read));if(version!==loadVersion.current)return;const e=expos.find(e=>e.id===expoId);if(!e)throw new Error('Exhibition not found');const projection=exhibitionProjection(e,booths,deals);if(!meta.resources.deals){projection.totalRevenue=null;projection.sponsors=null as any;projection.exhibitors=null as any;}if(!meta.resources.booths){projection.totalBooths=null as any;projection.bookedBooths=null as any;projection.occupancyRate=null as any;}const confirmedExhibitors=Array.from(new Map(deals.filter(d=>d.exhibition_id===expoId&&d.stage==='closed_won'&&d.deal_type==='booth'&&d.client_id).map(d=>[d.client_id,{id:d.client_id,name:d.client_name||'Company name unavailable'}])).values());
+    if(!can('financial.fields.view')) projection.totalRevenue=null;
+    setExpoData({...e,...projection,confirmedExhibitors,attendees:recordedMetric(e.expected_visitors),tags:e.tags||[],analytics:{total_exhibitors:projection.exhibitors,total_visitors:recordedMetric(e.visitor_metrics?.registered),revenue_generated:projection.totalRevenue,satisfaction_score:recordedMetric(e.satisfaction_score),lead_conversions:recordedMetric(e.lead_conversions),networking_sessions:recordedMetric(e.networking_sessions)},timeline:[{id:'start',type:'opening',title:'Exhibition start',description:e.venue_name,date:e.start_date,user:e.manager_name||'Organizer',status:'scheduled'},{id:'end',type:'closing',title:'Exhibition end',description:e.venue_name,date:e.end_date,user:e.manager_name||'Organizer',status:'scheduled'}]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Exhibition unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
 
   const formatCurrency = (amount:MoneyGroups) => totalsLabel(amount);
 
@@ -275,15 +280,15 @@ const ExpoDetail = () => {
         </div>
 
         <div className="flex items-center space-x-3">
-          <Button variant="outline">
+          <Button variant="outline" onClick={()=>void copyLink(window.location.href)}>
             <Share2 className="h-4 w-4 mr-2" />
             Share
           </Button>
-          <Button variant="outline">
+          <Button variant="outline" disabled={!can('exhibitions.export')} onClick={()=>void exportCsv('exhibitions',[expoData],['expo_number','name','status','venue_name','start_date','end_date','expected_visitors'])}>
             <Download className="h-4 w-4 mr-2" />
             Export
           </Button>
-          <Button>
+          <Button disabled={!can('exhibitions.edit')} onClick={()=>navigate('/expos?edit='+expoData.id)}>
             <Edit className="h-4 w-4 mr-2" />
             Edit Exhibition
           </Button>
@@ -427,7 +432,7 @@ const ExpoDetail = () => {
                 <div>
                   <span className="font-medium">Duration</span>
                   <p className="text-muted-foreground">
-                    {Math.ceil((new Date(expoData.end_date).getTime() - new Date(expoData.start_date).getTime()) / (1000 * 60 * 60 * 24))} days
+                    {1+Math.round((new Date(expoData.end_date).getTime() - new Date(expoData.start_date).getTime()) / 86400000)} day(s)
                   </p>
                 </div>
 
@@ -602,7 +607,7 @@ const ExpoDetail = () => {
                     variant="outline"
                     size="sm"
                     className="w-full"
-                    onClick={() => window.open(expoData.website_url, '_blank')}
+                    onClick={() => openWebLink(expoData.website_url)}
                   >
                     <ExternalLink className="h-4 w-4 mr-2" />
                     Visit Website
@@ -618,21 +623,21 @@ const ExpoDetail = () => {
               <CardTitle>Quick Actions</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Button variant="outline" className="w-full" onClick={() => navigate('/booths')}>
+              <Button variant="outline" className="w-full" disabled={!can('booths.view')} onClick={() => navigate('/booths?exhibition='+expoData.id)}>
                 <Building2 className="h-4 w-4 mr-2" />
                 Manage Booths
               </Button>
-              <Button variant="outline" className="w-full">
+              <Button variant="outline" className="w-full" disabled={!can('deals.view')} onClick={()=>setActiveTab('exhibitors')}>
                 <Users className="h-4 w-4 mr-2" />
                 View Exhibitors
               </Button>
-              <Button variant="outline" className="w-full">
+              <Button variant="outline" className="w-full" disabled={!can('sponsorship_packages.view')} onClick={()=>navigate('/sponsorship?exhibition='+expoData.id)}>
                 <Trophy className="h-4 w-4 mr-2" />
                 Manage Sponsors
               </Button>
-              <Button variant="outline" className="w-full">
+              <Button variant="outline" className="w-full" onClick={()=>setActiveTab('analytics')}>
                 <FileText className="h-4 w-4 mr-2" />
-                Generate Report
+                View Report
               </Button>
             </CardContent>
           </Card>
@@ -667,7 +672,7 @@ const ExpoDetail = () => {
                 <div className="flex justify-between text-sm">
                   <span>Duration:</span>
                   <span className="font-medium">
-                    {Math.ceil((new Date(expoData.end_date).getTime() - new Date(expoData.start_date).getTime()) / (1000 * 60 * 60 * 24))} days
+                    {1+Math.round((new Date(expoData.end_date).getTime() - new Date(expoData.start_date).getTime()) / 86400000)} day(s)
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -719,11 +724,12 @@ const ExpoDetail = () => {
                 <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
                 <h3 className="text-lg font-semibold mb-2">Exhibitor Directory</h3>
                 <p className="text-muted-foreground mb-4">
-                  Manage exhibitor registrations, booth assignments, and communications
+                  {expoData.analytics.total_exhibitors==null?'Exhibitor records unavailable.':expoData.confirmedExhibitors.length?'Confirmed booth clients':'No confirmed booth clients yet.'}
                 </p>
-                <Button>
+                <>{expoData.confirmedExhibitors.map(client=><div key={client.id}><Button variant="link" disabled={!can('clients.view')} onClick={()=>navigate('/clients/'+client.id)}>{client.name}</Button></div>)}</>
+                <Button disabled={!can('deals.create')} onClick={()=>navigate('/deals?create=1&exhibition='+expoData.id)}>
                   <Plus className="h-4 w-4 mr-2" />
-                  Add Exhibitor
+                  New booth deal
                 </Button>
               </div>
             </CardContent>
@@ -833,14 +839,14 @@ const ExpoDetail = () => {
 
           <Card>
             <CardHeader>
-              <CardTitle>Performance Chart</CardTitle>
+              <CardTitle>Booth occupancy</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg">
                 <div className="text-center">
                   <BarChart3 className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                   <p className="text-sm text-muted-foreground">
-                    Exhibition performance analytics chart will be displayed here
+                    {expoData.totalBooths==null?'Booth data unavailable.':expoData.totalBooths===0?'No booths recorded.':<><progress value={expoData.bookedBooths} max={expoData.totalBooths} aria-label="Booked booths"/><br/>{expoData.bookedBooths} of {expoData.totalBooths} booths booked</>}
                   </p>
                 </div>
               </div>

@@ -102,7 +102,11 @@ class CrmService
             $fields['exhibition_id'] = ['type'=>'relation', 'resource'=>'exhibitions'];
         }
         foreach ($fields as $key => $field) {
-            if ($field['type'] === 'relation' && !empty($data[$key])) {
+            if ($field['type'] === 'relation') {
+                // Rebuild labels from current, visible links only. Legacy form
+                // attributes may still contain labels for disconnected records.
+                unset($data[$key.'_label']);
+                if (empty($data[$key])) continue;
                 try { $this->authorize($field['resource'],$user); }
                 catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { unset($data[$key]); continue; }
                 $label = $this->labels[$field['resource']][$data[$key]] ?? (app(PermissionPolicy::class)->enabled() ? $this->visible($field['resource'], $user) : DB::table($field['resource']))->where('id', $data[$key])->value('name');
@@ -172,11 +176,20 @@ class CrmService
             }
         }
         if ($resource === 'documents') $data['attachments'] = DB::table('attachments')->where('document_id', $row->id)->get(['id','name','mime','size']);
-        if ($resource === 'meetings') {
-            $data['attendee_ids'] = DB::table('meeting_attendees')->where('meeting_id', $row->id)->pluck('user_id');
-            $data['attendee_names'] = DB::table('users')->whereIn('id',$data['attendee_ids'])->pluck('name');
+        if ($resource === 'meetings' || $resource === 'employees') {
+            $policy = app(PermissionPolicy::class);
+            $directory = !$policy->enabled() || $policy->allows('users.view', $user);
+            if ($resource === 'meetings') {
+                unset($data['attendee_ids'], $data['attendee_names']);
+                if ($directory) {
+                    $data['attendee_ids'] = DB::table('meeting_attendees')->where('meeting_id', $row->id)->pluck('user_id');
+                    $data['attendee_names'] = DB::table('users')->whereIn('id',$data['attendee_ids'])->pluck('name');
+                }
+            } else {
+                unset($data['email']);
+                if ($directory) $data['email'] = DB::table('users')->where('id',$row->user_id)->value('email');
+            }
         }
-        if ($resource === 'employees') $data['email'] = DB::table('users')->where('id',$row->user_id)->value('email');
         if (app(PermissionPolicy::class)->enabled() && !app(PermissionPolicy::class)->allows('financial.fields.view', $user)) {
             foreach (config("crm.resources.$resource.fields") as $key => $field) if ($field['type'] === 'money' && $key !== 'salary') unset($data[$key]);
             foreach (SensitiveFields::FINANCIAL as $key) unset($data[$key]);
@@ -195,7 +208,11 @@ class CrmService
 
     public function save(string $resource, array $input, $user, ?int $id = null): array
     {
-        $config = $this->authorize($resource, $user, !($this->approvedChange && app(PermissionPolicy::class)->enabled()));
+        // A reviewed rate exception reuses the locked deal's existing links. Finance need not edit booths.
+        $rateReview = $resource === 'deals' && $id && $this->approvedChange && $this->approvedWorkflowId
+            && DB::table('workflow_requests')->where('id',$this->approvedWorkflowId)->where('deal_id',$id)
+                ->where('kind','commission_rate')->where('status','pending')->exists();
+        $config = $this->authorize($resource, $user, !$rateReview && !($this->approvedChange && app(PermissionPolicy::class)->enabled()));
         $policy = app(PermissionPolicy::class);
         if ($policy->enabled()) foreach (['authorization_scoped','all_exhibitions','permission_overrides','exhibition_ids','permissions'] as $key) {
             abort_if(array_key_exists($key, $input), 422, 'Use the confirmed authorization editor for security changes.');
@@ -206,7 +223,14 @@ class CrmService
         if($resource==='deals' && !$this->approvedChange) {
             $old=$id ? DB::table('deals')->find($id):null;
             if((float)($input['discount_percentage']??0)>20 && (!$old || (float)$old->discount_percentage!==(float)$input['discount_percentage'])) $this->invalid('discount_percentage','Discounts above 20% require a workflow approval. Create the deal at the standard price, then request approval.');
-            if((float)($input['commission_percentage']??0)>10 && (!$old || (float)$old->commission_percentage!==(float)$input['commission_percentage'])) $this->invalid('commission_percentage','Commission rates above 10% require a workflow approval.');
+            // Creation always uses the server policy, including legacy clients sending their own preview.
+            if (!$id) {
+                $input['salesperson_id'] = $user->id;
+                $input['commission_percentage'] = $config['fields']['commission_percentage']['default'];
+            }
+            foreach (['commission_percentage','commission_rate','commission_amount','commission_potential'] as $field) {
+                if (is_array($input['attributes'] ?? null)) unset($input['attributes'][$field]);
+            }
 
         }
         abort_if($resource === 'commissions' && !$id, 422, 'Commissions are generated from deals.');
@@ -245,7 +269,13 @@ class CrmService
             $rules['email'][] = Rule::unique('users')->ignore($id);
             if (!$id) $rules['password'][0] = 'required';
         }
-        if (in_array($resource, ['payments','invoices'])) $rules['name'][] = Rule::unique($resource)->ignore($id);
+        if ($resource === 'payments') $rules['name'][] = Rule::unique($resource)->ignore($id);
+        if ($resource === 'invoices') {
+            // Reference is server-owned. Accept older clients but never trust their proposed number.
+            $rules['name'] = ['sometimes','nullable','string','max:255',Rule::unique('invoices')->ignore($id)];
+            if (!$id) $rules['request_key'] = ['sometimes','uuid'];
+            if (is_array($input['attributes'] ?? null)) unset($input['attributes']['name'], $input['attributes']['invoice_request_key']);
+        }
         if ($resource === 'employees') $rules['user_id'][] = Rule::unique('employees')->ignore($id);
         if ($resource === 'deals') {
             $rules['commission_percentage'][] = 'max:100';
@@ -260,7 +290,7 @@ class CrmService
             $rules['attendee_ids'] = 'sometimes|array|max:100';
             $rules['attendee_ids.*'] = 'integer|distinct|exists:users,id';
         }
-        if ($policy->enabled()) {
+        if (!$rateReview && $policy->enabled()) {
             $references = array_filter($config['fields'], fn ($field) => $field['type'] === 'relation');
             if (isset($rules['exhibition_id'])) $references['exhibition_id'] = ['resource' => 'exhibitions'];
             foreach ($references as $field => $reference) {
@@ -273,14 +303,55 @@ class CrmService
         }
         $validated = Validator::make($input, $rules)->validate();
         foreach ($config['fields'] as $key=>$field) {
-            if ($field['type']==='relation' && !empty($validated[$key])) { $this->authorize($field['resource'],$user); $this->checkRecord($field['resource'],(int)$validated[$key],$user); }
+            if (!$rateReview && $field['type']==='relation' && !empty($validated[$key])) { $this->authorize($field['resource'],$user); $this->checkRecord($field['resource'],(int)$validated[$key],$user); }
         }
-        return DB::transaction(function () use ($resource, $validated, $id, $user) {
+        return DB::transaction(function () use ($resource, $validated, $id, $user, $rateReview) {
             app(AccountingSalesPosting::class)->guardLegacy($resource, $id, $validated);
             $before = $id ? DB::table($resource)->where('id', $id)->lockForUpdate()->first() : null;
             abort_if($id && !$before, 404, 'Record not found.');
             if ($resource==='messages' && $before && $before->created_by!==$user->id && !in_array($user->role,['super_admin','management'])) abort(403,'Only the author or an administrator can edit this message.');
             $data = $validated;
+            if ($resource === 'invoices') {
+                if ($before) {
+                    $data['name'] = $before->name;
+                    if (!isset($data['attributes'])) unset($data['attributes']);
+                } else {
+                    unset($data['name']);
+                    $requestKey = $data['request_key'] ?? null;
+                    unset($data['request_key']);
+                    if ($requestKey) {
+                        // Serialize retries of one form on the same deal, without limiting invoices per deal.
+                        DB::table('deals')->where('id', $data['deal_id'])->lockForUpdate()->first();
+                        $duplicate = DB::table('invoices')->where('deal_id', $data['deal_id'])
+                            ->where('created_by', $user->id)->where('attributes->invoice_request_key', $requestKey)
+                            ->lockForUpdate()->first();
+                        if ($duplicate) {
+                            abort_unless($duplicate->due_date === $data['due_date'] && (string)$duplicate->notes === (string)($data['notes'] ?? ''), 409, 'This invoice was already saved. Review it before creating another.');
+                            return $this->present('invoices', $duplicate, $user);
+                        }
+                        $data['attributes']['invoice_request_key'] = $requestKey;
+                    }
+                }
+            }
+            if ($rateReview) {
+                abort_unless($before->status === 'closed_won' && in_array($user->role,['super_admin','finance'],true),403);
+                foreach ($data as $field=>$value) {
+                    if ($field !== 'commission_percentage' && (string)$value !== (string)($before->$field ?? '')) {
+                        $this->invalid($field,'A rate exception cannot change other deal fields.');
+                    }
+                }
+            }
+            if ($resource === 'deals' && $before && !$this->approvedChange) {
+                if ($user->role === 'sales' && (int)($data['salesperson_id'] ?? $before->salesperson_id) !== (int)$before->salesperson_id) {
+                    $this->invalid('salesperson_id', 'Sales staff cannot reassign a deal.');
+                }
+                if (array_key_exists('commission_percentage', $data) && ($data['commission_percentage'] === null
+                    ? $before->commission_percentage !== null
+                    : $before->commission_percentage === null || $this->cents($data['commission_percentage']) !== $this->cents($before->commission_percentage))) {
+                    $this->invalid('commission_percentage', 'Use a reviewed commission rate exception on a won deal.');
+                }
+                $data['commission_percentage'] = $before->commission_percentage;
+            }
             if (app(PermissionPolicy::class)->enabled() && $resource === 'commissions' && $before) {
                 foreach ($data as $key => $value) {
                     $changed = match ($key) {
@@ -300,7 +371,13 @@ class CrmService
                             ? $data[$field] !== $before->$field : $this->cents($data[$field]) !== $this->cents($before->$field))) app(PermissionPolicy::class)->authorize('deals.pricing.edit', $user);
                     }
                 }
-                if ($resource === 'employees' && array_key_exists('salary', $data) && (!$before || $this->cents($data['salary']) !== $this->cents($before->salary))) app(PermissionPolicy::class)->authorize('employees.salary.edit', $user);
+                if ($resource === 'employees' && array_key_exists('salary', $data)) {
+                    $previous = $before?->salary;
+                    $changed = $previous === null || $data['salary'] === null
+                        ? $previous !== $data['salary']
+                        : $this->cents($previous) !== $this->cents($data['salary']);
+                    if ($changed) app(PermissionPolicy::class)->authorize('employees.salary.edit', $user);
+                }
                 if ($resource === 'commissions' && $before && $data['status'] !== $before->status) app(PermissionPolicy::class)->authorize('commissions.'.($data['status'] === 'paid' ? 'pay' : 'approve'), $user);
                 if ($resource === 'users' && !$before) $data['authorization_scoped'] = true;
             }
@@ -322,7 +399,9 @@ class CrmService
             if ($resource === 'exhibitions' && $data['end_date'] < $data['start_date']) $this->invalid('end_date','End date must be on or after start date.');
             if ($resource === 'employees' && ($data['manager_id'] ?? null) == $data['user_id']) $this->invalid('manager_id','An employee cannot manage themselves.');
             if ($resource === 'booths') {
+                app(FloorPlans::class)->guardBoothScope($before, $data);
                 app(BoothFootprintPolicy::class)->validate($data, $before);
+                app(MetricFloorPlans::class)->guardPhysicalEdit($before, $data);
                 if ($this->cents($data['size_sqm']) <= 0) $this->invalid('size_sqm','Booth area must be greater than zero.');
                 if (DB::table('booths')->where('exhibition_id',$data['exhibition_id'])->where('name',$data['name'])->when($id,fn($q)=>$q->where('id','!=',$id))->exists()) $this->invalid('name','This booth code already exists in that exhibition.');
                 if ($before && $before->status !== 'available' && ($data['exhibition_id'] != $before->exhibition_id || $data['currency'] !== $before->currency)) $this->invalid('exhibition_id','A reserved or sold booth cannot change exhibition or currency.');
@@ -347,8 +426,9 @@ class CrmService
                 if ($this->cents($allocated)+$this->cents($data['amount']) > app(AccountingDebitNotes::class)->gross($deal->id)) $this->invalid('amount','Installments cannot exceed the deal amount.');
                 if ($id) {
                     if ($data['deal_id'] != $before->deal_id) $this->invalid('deal_id','An installment cannot be moved to another deal.');
-                    $paid = $this->decimal(app(WorkflowService::class)->scheduleReceived($id));
-                    if ($this->cents($data['amount']) < $this->cents($paid)) $this->invalid('amount','Amount cannot be less than received payments.');
+                    $workflow = app(WorkflowService::class);
+                    $applied = $workflow->scheduleReceived($id) + $workflow->scheduleCredit($id);
+                    if ($this->cents($data['amount']) < $applied) $this->invalid('amount','Amount cannot be less than net receipts and applied credit notes.');
                 }
             }
             if ($resource === 'payments') {
@@ -391,7 +471,11 @@ class CrmService
             else {
                 $data['created_at'] = now();
                 if ($resource !== 'users') $data['created_by'] = $user->id;
-                $id = DB::table($resource)->insertGetId($data);
+                if ($resource === 'invoices') {
+                    $id = $this->insertInvoice($data);
+                } else {
+                    $id = DB::table($resource)->insertGetId($data);
+                }
             }
             if ($resource === 'deals') {
                 if ($installments !== null && !$before) {
@@ -415,10 +499,31 @@ class CrmService
                 foreach ($attendees as $uid) DB::table('meeting_attendees')->insert(['meeting_id'=>$id,'user_id'=>$uid]);
             }
             $after = DB::table($resource)->find($id);
+            if ($resource === 'booths') app(MetricFloorPlans::class)->physicalInventoryChanged($before, $after, $user);
             if ($resource === 'payments') app(CommissionLedger::class)->receipt($after, $user->id);
             $this->audit($resource,$id,$before ? 'update' : 'create',$user->id,$before,$after);
             return $this->present($resource,$after,$user);
         }, 3);
+    }
+
+    private function insertInvoice(array $data): int
+    {
+        // Both writes share save()'s transaction. Only the final reference is audited or committed.
+        $id = DB::table('invoices')->insertGetId([...$data, 'name' => 'pending-'.\Illuminate\Support\Str::uuid()]);
+        $prefix = 'INV-'.$data['created_at']->format('Y').'-';
+        for ($serial = $id; ; $serial++) {
+            $reference = $prefix.sprintf('%06d', $serial);
+            try {
+                DB::table('invoices')->where('id', $id)->update(['name' => $reference]);
+                return $id;
+            } catch (QueryException $e) {
+                // A legacy manual reference can occupy this slot. Only retry an actual MySQL name collision.
+                if (($e->errorInfo[1] ?? null) !== 1062 ||
+                    !DB::table('invoices')->where('name', $reference)->sharedLock()->exists()) {
+                    throw $e;
+                }
+            }
+        }
     }
 
     private function validateDeal(array &$data, $before, ?array $installments): void

@@ -38,7 +38,7 @@ class CrmController extends Controller
                 $resources[$name]=[...$resources[$name],'actions'=>$actions,'can_create'=>$actions['create'],'can_edit'=>$actions['edit'],'can_write'=>$actions['create']||$actions['edit'],'can_delete'=>$actions['delete']];
             }
         }
-        return ['resources'=>$resources,'settings'=>DB::table('settings')->first(),'user'=>$r->user(),'authorization'=>app(\App\Services\PermissionPolicy::class)->contract($r->user()),
+        return ['resources'=>$resources,'settings'=>DB::table('settings')->orderBy('id')->first() ?? ['company_name'=>'SPACE Organizing','currency'=>'EGP'],'user'=>$r->user(),'authorization'=>app(\App\Services\PermissionPolicy::class)->contract($r->user()),
             'features'=>['cash_commissions'=>app(\App\Services\CommissionLedger::class)->enabled()]];
     }
     public function index(Request $r,string $resource) {
@@ -62,9 +62,14 @@ class CrmController extends Controller
         foreach (config('crm.resources') as $other=>$config) {
             try { $this->crm->authorize($other,$r->user()); }
             catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { continue; }
-            foreach ($config['fields'] as $key=>$field) if ($field['type']==='relation' && $field['resource']===$resource) {
-                $relations[$other]=$this->crm->visible($other,$r->user())->where($key,$id)->get()->map(fn($row)=>$this->crm->present($other,$row,$r->user()));
-            }
+            $links=array_keys(array_filter($config['fields'],fn($field)=>$field['type']==='relation' && $field['resource']===$resource));
+            if (!$links) continue;
+            // A staff member may appear as both an employee and a manager.
+            // Keep the entire set of links inside the visibility constraints.
+            $relations[$other]=$this->crm->visible($other,$r->user())
+                ->where(function ($query) use ($links,$id) {
+                    foreach ($links as $key) $query->orWhere($key,$id);
+                })->get()->map(fn($row)=>$this->crm->present($other,$row,$r->user()));
         }
         return ['data'=>$this->crm->present($resource,$row,$r->user()),'relations'=>$relations];
     }
@@ -78,7 +83,14 @@ class CrmController extends Controller
         if ($financial) foreach ($this->crm->visible('deals',$r->user())->select('currency')->distinct()->pluck('currency') as $currency) {
             $deals=$this->crm->visible('deals',$r->user())->where('currency',$currency); $ids=(clone $deals)->pluck('id');
             $schedules=DB::table('payment_schedules')->whereIn('deal_id',$ids)->pluck('id');
-            $totals[]=['currency'=>$currency,'pipeline'=>(clone $deals)->whereNotIn('status',['closed_lost','cancelled'])->sum('amount'),'won'=>(clone $deals)->where('status','closed_won')->sum('amount'),'received'=>DB::table('payments')->whereIn('payment_schedule_id',$schedules)->sum('amount'),'commission'=>DB::table('commissions')->whereIn('deal_id',$ids)->sum('amount')];
+            $gross=$this->crm->cents(DB::table('payments')->whereIn('payment_schedule_id',$schedules)->sum('amount'));
+            $returns=app(\App\Services\ReportedCashReturns::class)->forDeals($ids)->sum('minor');
+            $summary=['currency'=>$currency,'pipeline'=>(clone $deals)->whereNotIn('status',['closed_lost','cancelled'])->sum('amount'),'won'=>(clone $deals)->where('status','closed_won')->sum('amount'),'received'=>$this->crm->decimal($gross-$returns)];
+            $policy=app(\App\Services\PermissionPolicy::class);
+            if (!$policy->enabled() || $policy->allows('commissions.view',$r->user())) {
+                $summary['commission']=$this->crm->visible('commissions',$r->user())->whereIn('deal_id',$ids)->sum('amount');
+            }
+            $totals[]=$summary;
         }
         $counts=[];
         foreach (config('crm.resources') as $resource=>$config) {
@@ -142,11 +154,15 @@ class CrmController extends Controller
     {
         abort_unless($r->user()->role==='super_admin',403);
         $data=$r->validate(['company_name'=>'required|string|max:255','currency'=>['required',Rule::in(['EGP','USD','EUR','SAR','AED'])]]);
-        DB::transaction(function () use ($data,$r) {
-            $before=DB::table('settings')->first(); DB::table('settings')->where('id',1)->update([...$data,'updated_at'=>now()]);
-            $this->crm->audit('settings',1,'update',$r->user()->id,$before,DB::table('settings')->first());
-        });
-        return ['data'=>DB::table('settings')->first()];
+        return DB::transaction(function () use ($data,$r) {
+            $before=DB::table('settings')->orderBy('id')->lockForUpdate()->first();
+            $id=$before?->id ?? 1;
+            DB::table('settings')->upsert([['id'=>$id,...$data,'created_at'=>now(),'updated_at'=>now()]],
+                ['id'],['company_name','currency','updated_at']);
+            $after=DB::table('settings')->find($id);
+            $this->crm->audit('settings',$id,$before ? 'update' : 'create',$r->user()->id,$before,$after);
+            return ['data'=>$after];
+        },3);
     }
     public function upload(Request $r,int $document)
     {

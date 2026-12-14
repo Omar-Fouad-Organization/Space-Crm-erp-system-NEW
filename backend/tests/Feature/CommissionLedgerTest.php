@@ -34,9 +34,24 @@ class CommissionLedgerTest extends TestCase
         $client = $crm->save('clients', ['name' => 'Synthetic commission client', 'contact_person' => 'Synthetic contact', 'email' => Str::uuid().'@example.test', 'type' => 'exhibitor', 'status' => 'active'], $this->admin);
         $expo = $crm->save('exhibitions', ['name' => 'Synthetic event', 'location' => 'Cairo', 'start_date' => now()->addMonths(10)->toDateString(), 'end_date' => now()->addMonths(11)->toDateString(), 'status' => 'planning', 'currency' => $currency], $this->admin);
         $booth = $crm->save('booths', ['name' => 'Synthetic booth', 'exhibition_id' => $expo['id'], 'size_sqm' => '20', 'price' => $gross, 'currency' => $currency], $this->admin);
-        $deal = $crm->save('deals', ['name' => 'Synthetic cash commission', 'client_id' => $client['id'], 'exhibition_id' => $expo['id'], 'booth_id' => $booth['id'], 'type' => 'booth', 'salesperson_id' => $this->sales->id, 'amount' => $gross, 'base_price' => $gross, 'discount_percentage' => '0', 'tax_percentage' => '0', 'commission_percentage' => '5', 'status' => 'closed_won', 'currency' => $currency, ...$terms], $this->admin);
+        $deal = $crm->save('deals', ['name' => 'Synthetic cash commission', 'client_id' => $client['id'], 'exhibition_id' => $expo['id'], 'booth_id' => $booth['id'], 'type' => 'booth', 'amount' => $gross, 'base_price' => $gross, 'discount_percentage' => '0', 'tax_percentage' => '0', 'commission_percentage' => '5', 'status' => 'closed_won', 'currency' => $currency, ...$terms], $this->sales);
         $schedule = $crm->save('payment_schedules', ['name' => 'Synthetic installments', 'deal_id' => $deal['id'], 'amount' => $gross, 'due_date' => now()->addMonths(8)->toDateString()], $this->admin);
         return ['deal' => $deal, 'schedule' => $schedule, 'account' => app(CommissionLedger::class)->account($deal['id'])];
+    }
+
+    public function test_creator_earns_commission_when_another_employee_records_payment(): void
+    {
+        $f = $this->fixture('1000');
+        $ledger = app(CommissionLedger::class);
+        $account = $f['account'];
+        $this->assertDatabaseHas('deals', ['id' => $f['deal']['id'], 'created_by' => $this->sales->id, 'salesperson_id' => $this->sales->id]);
+        $this->assertSame($this->sales->id, $account->original_salesperson_id);
+        $this->assertSame(0, $ledger->balances($account->id, $this->sales->id)['earned_delta']);
+        $this->receipt($f, '400');
+        $this->assertSame(2000, $ledger->balances($account->id, $this->sales->id)['earned_delta']);
+        $this->receipt($f, '600');
+        $this->assertSame(5000, $ledger->balances($account->id, $this->sales->id)['earned_delta']);
+        $this->assertSame(0, $ledger->balances($account->id, $this->admin->id)['earned_delta']);
     }
 
     private function receipt(array $f, string $amount): object
@@ -224,7 +239,7 @@ class CommissionLedgerTest extends TestCase
     {
         $f = $this->fixture('1000'); $this->receipt($f, '200');
         $w = app(WorkflowService::class)->request(['kind' => 'commission_rate', 'deal_id' => $f['deal']['id'], 'reason' => 'Synthetic future-only rate policy', 'payload' => ['commission_percentage' => '6']], $this->admin);
-        app(WorkflowService::class)->review($w['id'], ['decision' => 'approved', 'review_note' => 'Independent future policy approval'], $this->manager);
+        app(WorkflowService::class)->review($w['id'], ['decision' => 'approved', 'review_note' => 'Independent future policy approval'], User::factory()->create(['role'=>'finance','status'=>'active']));
         $this->receipt($f, '800');
         $b = app(CommissionLedger::class)->balances($f['account']->id);
         $this->assertSame(6000, $b['earned_delta']);

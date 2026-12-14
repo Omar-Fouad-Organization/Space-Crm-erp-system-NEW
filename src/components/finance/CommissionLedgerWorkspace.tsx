@@ -1,3 +1,4 @@
+import {RecordSelect, Choices, useOptions} from '@/components/RecordSelect';
 import {useEffect, useState} from 'react';
 import {api, ApiError, label} from '@/crm/api';
 import {useAuth} from '@/contexts/AuthContext';
@@ -40,6 +41,8 @@ export function CommissionLedgerWorkspace() {
   const [reviewNote,setReviewNote] = useState('');
   const [requestKey,setRequestKey] = useState(() => crypto.randomUUID());
   const [requestFingerprint,setRequestFingerprint] = useState('');
+  const targets = useOptions<Account>(kind==='offset' && history && subject
+    ? 'commission-ledger?per_page=100&salesperson_id='+encodeURIComponent(subject)+'&currency='+encodeURIComponent(history.account.currency) : '');
   const filters = () => new URLSearchParams({page:String(page), ...(currency?{currency}:{}), ...(employee?{salesperson_id:employee}:{}), ...(event?{exhibition_id:event}:{})});
   const load = async () => {
     if(!can('commissions.view')) return;
@@ -48,7 +51,7 @@ export function CommissionLedgerWorkspace() {
   };
   useEffect(() => {void load();}, [page,currency,employee,event]);
   const detail = async(id:number, historyPage=1) => {
-    try {const query = new URLSearchParams({page:String(historyPage),...(from?{from}:{}),...(to?{to}:{})});const h=await api<History>(`commission-ledger/${id}/history?${query}`);setHistory(h);setSubject(String(h.account.salesperson_id));}
+    try {const query = new URLSearchParams({page:String(historyPage),...(from?{from}:{}),...(to?{to}:{})});const h=await api<History>(`commission-ledger/${id}/history?${query}`);setHistory(h);setTarget("");setSubject(String(h.account.salesperson_id));}
     catch(e){toast({title:'Commission statement unavailable',description:(e as Error).message,variant:'destructive'});}
   };
   const submit = async () => {
@@ -84,11 +87,14 @@ export function CommissionLedgerWorkspace() {
   return <Card>
     <CardHeader><CardTitle>Receipt-linked employee commission statement</CardTitle><p className="text-sm text-muted-foreground">Potential is a ceiling. Earned commission follows actual receipts. Approval, cash settlement, offsets and clawback remain separate. Historical records require a reviewed baseline.</p></CardHeader>
     <CardContent className="space-y-4">
-      {can('commissions.view_all') && <p className="text-sm text-muted-foreground">Unfiltered balances cover each deal account across its approved historical attributions. Filter by employee ID for a personal statement; each movement retains its original employee and rate.</p>}
+      {can('commissions.view_all') && <p className="text-sm text-muted-foreground">Unfiltered balances cover each deal account across its approved historical attributions. Filter by employee for a personal statement; each movement retains its original employee and rate.</p>}
       <div className="flex flex-wrap gap-2">
-        <Input aria-label="Commission currency" placeholder="Currency (EGP, USD…)" value={currency} onChange={e=>{setCurrency(e.target.value.toUpperCase());setPage(1);}}/>
-        <Input aria-label="Commission exhibition ID" placeholder="Exhibition ID" type="number" min="1" value={event} onChange={e=>{setEvent(e.target.value);setPage(1);}}/>
-        {can('commissions.view_all') && <Input aria-label="Commission employee ID" placeholder="Employee ID" type="number" min="1" value={employee} onChange={e=>{setEmployee(e.target.value);setPage(1);}}/>}
+        <select aria-label="Commission currency" className="h-10 rounded-md border bg-background px-3 text-sm" value={currency} onChange={e=>{setCurrency(e.target.value);setPage(1);}}>
+          <option value="">All currencies</option>
+          {['EGP','USD','EUR','SAR','AED'].map(code=><option key={code}>{code}</option>)}
+        </select>
+        <RecordSelect resource="exhibitions" placeholder="All exhibitions" aria-label="Commission exhibition" value={event} onChange={e=>{setEvent(e.target.value);setPage(1);}}/>
+        {can('commissions.view_all') && <RecordSelect resource="users" placeholder="All employees" aria-label="Commission employee" value={employee} onChange={e=>{setEmployee(e.target.value);setPage(1);}}/>}
         <Button variant="outline" onClick={()=>void load()}>Refresh statement</Button>
       </div>
       {!statement.activation.payouts && <Badge variant="secondary">Live commission settlement inactive</Badge>}
@@ -105,10 +111,15 @@ export function CommissionLedgerWorkspace() {
           <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{['Date','Kind','Employee','Rate','Receipt','Adjustment','Policy version','Earned Δ','Approved Δ','Cash paid','Cash recovered','Offset paid','Offset recovered'].map(f=><th key={f} className="p-2 text-left whitespace-nowrap">{f}</th>)}</tr></thead><tbody>{history.entries.map(e=><tr key={e.id} className="border-t">{[e.effective_date,label(e.kind),e.employee_name??e.salesperson_id,e.policy_rate==null?'—':e.policy_rate+'%',e.payment_reference??e.payment_id??'—',e.workflow_request_id??'—',e.version_id,e.earned_delta,e.approved_delta,e.cash_paid_delta,e.cash_recovered_delta,e.offset_paid_delta,e.offset_recovered_delta].map((v,i)=><td key={i} className="p-2 whitespace-nowrap">{v}</td>)}</tr>)}</tbody></table></div>
           <div className="flex gap-2"><Button variant="outline" disabled={history.page<=1} onClick={()=>void detail(history.account.id,history.page-1)}>Previous movements</Button><Button variant="outline" disabled={history.page>=history.last_page} onClick={()=>void detail(history.account.id,history.page+1)}>Next movements</Button></div>
           {availableKinds.length>0 && <div className="space-y-2 border-t pt-4"><h3 className="font-medium">Request independent review</h3>
-            <select aria-label="Commission command" className="w-full rounded-md border bg-background p-2" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose reviewed command</option>{availableKinds.map(k=><option key={k} value={k}>{label(k)}</option>)}</select>
-            <Input aria-label="Commission subject employee ID" type="number" min="1" value={subject} onChange={e=>setSubject(e.target.value)}/>
+            <select aria-label="Commission command" className="w-full rounded-md border bg-background p-2" value={kind} onChange={e=>{setKind(e.target.value);setTarget("");}}><option value="">Choose reviewed command</option>{availableKinds.map(k=><option key={k} value={k}>{label(k)}</option>)}</select>
+            <RecordSelect resource="users" placeholder="Choose employee" aria-label="Commission subject employee" value={subject} onChange={e=>{setSubject(e.target.value);setTarget("");}}/>
             {['approve','payout','recovery','offset'].includes(kind) && <Input aria-label="Commission request amount" placeholder="Amount, e.g. 5000.00" inputMode="decimal" value={value} onChange={e=>setValue(e.target.value)}/>}
-            {['offset','attribution'].includes(kind) && <Input aria-label="Commission target ID" placeholder={kind==='offset'?'Target account ID':'New future employee ID'} type="number" min="1" value={target} onChange={e=>setTarget(e.target.value)}/>}
+            {['offset','attribution'].includes(kind) && (kind==='offset' ?
+              <Choices aria-label="Target account" placeholder="Choose target account" value={target}
+                loading={targets.loading} error={targets.error} retry={targets.retry}
+                options={targets.rows.filter(a=>a.id!==history.account.id && a.status==='active').map(a=>({id:a.id,name:[a.deal,a.client,a.currency].join(' · ')}))}
+                onChange={e=>setTarget(e.target.value)}/> :
+              <RecordSelect resource="users" activeOnly salesOnly aria-label="New future employee" placeholder="Choose future employee" value={target} onChange={e=>setTarget(e.target.value)}/>)}
             {['payout','recovery'].includes(kind) && <><select aria-label="Settlement method" className="w-full rounded-md border bg-background p-2" value={method} onChange={e=>setMethod(e.target.value)}>{['bank_transfer','cash','card','cheque'].map(m=><option key={m} value={m}>{label(m)}</option>)}</select><Input aria-label="Settlement reference" placeholder="Verified settlement reference" value={reference} onChange={e=>setReference(e.target.value)}/><Input aria-label="Settlement date" type="date" value={date} onChange={e=>setDate(e.target.value)}/></>}
             <Input aria-label="Commission audit reason" placeholder="Audit reason (at least 8 characters)" value={reason} onChange={e=>setReason(e.target.value)}/><Button disabled={busy||reason.trim().length<8||!availableKinds.includes(kind)} onClick={()=>void submit()}>Request review</Button>
           </div>}

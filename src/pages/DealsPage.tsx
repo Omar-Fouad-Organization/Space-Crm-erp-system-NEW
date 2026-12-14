@@ -1,3 +1,5 @@
+import {ActivityTimeline} from './WorkflowWorkspace';
+import {useAuth} from '@/contexts/AuthContext';
 import {useRef} from 'react';
 import {authorizeExport} from '@/crm/api';
 import {loadPage} from '@/services/laravelClient';
@@ -171,6 +173,8 @@ interface Commission {
 }
 
 const Deals = () => {
+  const {can,user}=useAuth();
+  const [savingNote,setSavingNote]=useState(false);
   const { toast } = useToast();
   const { formatAmount } = useCurrency();
   const navigate = useNavigate();
@@ -195,15 +199,19 @@ const Deals = () => {
   const [dealToDelete, setDealToDelete] = useState(null);
   const [expos, setExpos] = useState([]);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  useQuickCreate(()=>setShowCreateDialog(true));
+  useQuickCreate(()=>{if(can('deals.create'))setShowCreateDialog(true);});
 
   useEffect(() => {
     if (!selectedDeal) return;
+    let active=true;
+    setPaymentSchedule([]);setCommissions([]);setNewNote('');
     setDealNotes(selectedDeal.deal_notes || []);
-    Promise.all([apiAll('payment_schedules'), apiAll('commissions')]).then(([payments, commissions]) => {
+    Promise.all(['payment_schedules','commissions'].map(name=>can(name+'.view')?apiAll(name):Promise.resolve([]))).then(([payments, commissions]) => {
+      if(!active)return;
       setPaymentSchedule(payments.filter(p=>p.deal_id===selectedDeal.id).map(p=>({...p,description:p.name})));
       setCommissions(commissions.filter(c=>c.deal_id===selectedDeal.id).map(c=>({...c,user_id:c.salesperson_id,user_name:c.sales_person_name,percentage:selectedDeal.commission_percentage})));
     }).catch(error=>toast({title:'Related records unavailable',description:error.message,variant:'destructive'}));
+    return ()=>{active=false;};
   }, [selectedDeal]);
 
   useEffect(() => {
@@ -219,9 +227,9 @@ const Deals = () => {
     try {
       const [dealsData, clientsData, tasksData, exposData] = await Promise.all([
         loadPage('deals',{page,per_page:50,q:searchTerm,status:filterStage==='all'?'':({meeting_scheduled:'meeting',canceled:'cancelled'}[filterStage]||filterStage),priority:filterPriority==='all'?'':filterPriority}).then(result=>{nextPageInfo=result;return result.data;}),
-        clientService.getAll(),
-        taskService.getAll(),
-        expoService.getAll()
+        can('clients.view')?clientService.getAll():Promise.resolve([]),
+        can('tasks.view')?taskService.getAll():Promise.resolve([]),
+        can('exhibitions.view')?expoService.getAll():Promise.resolve([])
       ]);
 
       if(version!==loadVersion.current)return;if(page>nextPageInfo.last_page){setPage(nextPageInfo.last_page);return;}setPageInfo(nextPageInfo);
@@ -297,7 +305,7 @@ const Deals = () => {
       'Closed Lost': 0,
       'Canceled': 0,
     };
-    return probabilities[status] || 10;
+    return probabilities[status] ?? 10;
   };
 
   const calculateDaysInStage = (lastUpdate: string) => {
@@ -801,7 +809,7 @@ const Deals = () => {
 
                                     {/* Action Menu */}
                                     <div className="flex items-center justify-between mb-3">
-                                      <DropdownMenu>
+                                      <DropdownMenu modal={false}>
                                         <DropdownMenuTrigger asChild>
                                           <Button
                                             variant="ghost"
@@ -993,7 +1001,7 @@ const Deals = () => {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="sm">
                             <MoreHorizontal className="h-4 w-4" />
@@ -1050,7 +1058,7 @@ const Deals = () => {
                       <div>
                         <Label>Value</Label>
                         <div className="font-semibold text-green-600">
-                          {formatAmount(selectedDeal.value)}
+                          {moneyLabel(selectedDeal.value,selectedDeal.currency)}
                         </div>
                       </div>
                       <div>
@@ -1148,20 +1156,21 @@ const Deals = () => {
                     onChange={(e) => setNewNote(e.target.value)}
                     rows={3}
                   />
-                  <Button onClick={async () => {
-                    if (newNote.trim()) {
+                  <Button disabled={savingNote||!can('deals.edit')||!newNote.trim()} onClick={async () => {
+                    if (newNote.trim()&&user&&!savingNote) {
+                      setSavingNote(true);
                       const note: DealNote = {
                         id: Date.now().toString(),
                         content: newNote,
-                        author: 'Current User',
+                        author: user.name||user.email,
                         timestamp: new Date().toISOString(),
                         type: 'note'
                       };
                       try {
-                        await apiSave('deals',{deal_notes:[note,...dealNotes]},selectedDeal.id);
-                      } catch(error) { toast({title:'Note not saved',description:(error as Error).message,variant:'destructive'});return; }
-                      setDealNotes([note, ...dealNotes]);
-                      setNewNote('');
+                        const saved=await apiSave('deals',{deal_notes:[note,...dealNotes]},selectedDeal.id);
+                        setDeals(rows=>rows.map(d=>d.id===saved.id?{...d,deal_notes:saved.deal_notes}:d));
+                        setSelectedDeal(d=>d?.id===saved.id?{...d,deal_notes:saved.deal_notes}:d);
+                      } catch(error) { toast({title:'Note not saved',description:(error as Error).message,variant:'destructive'});return; } finally {setSavingNote(false);}
                     }
                   }}>
                     <Plus className="h-4 w-4 mr-2" />
@@ -1190,7 +1199,11 @@ const Deals = () => {
               </TabsContent>
 
               <TabsContent value="tasks">
-                <p className="text-gray-600">Task management will be displayed here</p>
+                <div className="space-y-3">
+                  {!can('tasks.view')?<p>Task access unavailable.</p>:tasks.some(t=>t.deal_id===selectedDeal.id)?tasks.filter(t=>t.deal_id===selectedDeal.id).map(task=>
+                    <Button key={task.id} variant="outline" className="w-full justify-between" onClick={()=>navigate('/tasks?task='+task.id)}>{task.title} · {task.status}</Button>):<p>No tasks for this deal.</p>}
+                  {can('tasks.create')&&<Button onClick={()=>navigate('/tasks?create=1&deal='+selectedDeal.id+'&client='+selectedDeal.client_id)}>Create Task</Button>}
+                </div>
               </TabsContent>
 
               <TabsContent value="payments" className="space-y-4">
@@ -1209,7 +1222,7 @@ const Deals = () => {
                             </div>
                           </div>
                           <div className="text-right">
-                            <div className="font-semibold">{formatAmount(payment.amount)}</div>
+                            <div className="font-semibold">{moneyLabel(payment.amount,payment.currency??selectedDeal.currency)}</div>
                             <Badge variant="outline">{payment.status}</Badge>
                           </div>
                         </div>
@@ -1246,7 +1259,7 @@ const Deals = () => {
               </TabsContent>
 
               <TabsContent value="activity">
-                <p className="text-gray-600">Activity timeline will be displayed here</p>
+                <ActivityTimeline key={selectedDeal.id} resource="deals" id={selectedDeal.id}/>
               </TabsContent>
             </Tabs>
           )}

@@ -25,12 +25,16 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import SupabaseService, { settingsService } from '@/services/supabaseService';
+import {useNavigate} from 'react-router-dom';
+import {exportCsv} from '@/crm/api';
+import {moneyLabel} from '@/lib/commercialViews';
+import { settingsService } from '@/services/supabaseService';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {CommissionLedgerWorkspace} from '@/components/finance/CommissionLedgerWorkspace';
 
 interface CommissionSchedule {
+  currency: string;
   commission_ledger_active?: boolean;
   sales_person_name?:string;
   id: string;
@@ -68,46 +72,28 @@ interface CommissionSummary {
 
 export default function Commissions() {
   const [commissionSchedules, setCommissionSchedules] = useState<CommissionSchedule[]>([]);
-  const [commissionSummary, setCommissionSummary] = useState<CommissionSummary[]>([]);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [periodFilter, setPeriodFilter] = useState('current');
+  const [periodFilter, setPeriodFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('commissions');
-  const { formatAmount } = useCurrency();
+  const { currency } = useCurrency();
+  const [registerCurrency,setRegisterCurrency] = useState(currency);
+  const formatAmount = (amount:number)=>moneyLabel(amount,registerCurrency);
+  const [loadError,setLoadError] = useState('');
   const { can } = useAuth();
 
   // Load commission data
   const loadCommissionData = async () => {
     try {
       setLoading(true);
-      console.log('🏦 Loading commission data...');
-
-      // Load commission schedules and summary in parallel
-      const [schedules, summary] = await Promise.all([
-        settingsService.getAllCommissionSchedules(),
-        settingsService.getCommissionSummary()
-      ]);
-
+      setLoadError('');
+      const schedules = await settingsService.getAllCommissionSchedules(can('deals.view'));
       setCommissionSchedules(schedules);
-      setCommissionSummary(summary);
-
-      console.log('✅ Commission data loaded:', {
-        schedules: schedules.length,
-        summary: summary.length
-      });
-
-      toast({
-        title: 'Commission Data Loaded',
-        description: `Loaded ${schedules.length} commission schedules and ${summary.length} sales summaries.`,
-      });
-    } catch (error) {
-      console.error('❌ Error loading commission data:', error);
-      toast({
-        title: 'Error Loading Data',
-        description: 'Failed to load commission data. Please try again.',
-        variant: 'destructive',
-      });
+      if(schedules.length && !schedules.some(s=>s.currency===registerCurrency)) setRegisterCurrency(schedules[0].currency);
+    } catch(error) {
+      setLoadError((error as Error).message || 'Unable to load commissions');
     } finally {
       setLoading(false);
     }
@@ -120,8 +106,6 @@ export default function Commissions() {
   // Handle commission status update
   const handleStatusUpdate = async (commissionId: string, newStatus: string, paidAmount?: number, paymentMethod?: string, notes?: string) => {
     try {
-      console.log('🏦 Updating commission status:', { commissionId, newStatus });
-
       const success = await settingsService.updateCommissionStatus(
         commissionId,
         newStatus,
@@ -151,32 +135,8 @@ export default function Commissions() {
     }
   };
 
-  // Sync missing commissions for existing deals
-  const syncMissingCommissions = async () => {
-    try {
-      setLoading(true);
-      console.log('🔄 Syncing missing commissions for existing deals...');
-
-      // This would ideally call a service method to create missing commissions
-      // For now, we'll just reload the data as the SQL script already created them
-      await loadCommissionData();
-
-      toast({
-        title: 'Commission Sync Complete',
-        description: 'Commission records refreshed. Laravel generates commissions automatically when deals are saved.',
-      });
-    } catch (error) {
-      console.error('❌ Error syncing commissions:', error);
-      toast({
-        title: 'Sync Failed',
-        description: 'Failed to sync missing commissions. Please try again.',
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const currencies = [...new Set(commissionSchedules.map(c=>c.currency))].sort();
+  const periods = [...new Set(commissionSchedules.map(c=>c.due_date?.slice(0,7)).filter(Boolean))].sort().reverse();
   const filteredCommissions = commissionSchedules.filter(commission => {
     const matchesSearch = commission.sales_person_id.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          commission.sales_person_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -185,7 +145,8 @@ export default function Commissions() {
                          commission.commission_name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || commission.status === statusFilter;
 
-    return matchesSearch && matchesStatus;
+    return matchesSearch && matchesStatus && commission.currency===registerCurrency &&
+      (periodFilter==='all'||commission.due_date?.slice(0,7)===periodFilter);
   });
 
   const getStatusConfig = (status: string) => {
@@ -200,16 +161,29 @@ export default function Commissions() {
   };
 
   const formatPercentage = (value: number) => {
-    return `${value.toFixed(1)}%`;
+    return value == null ? 'Not available' : `${value.toFixed(1)}%`;
   };
 
-  // Calculate summary statistics from commission schedules
-  const totalCommissions = commissionSchedules.reduce((sum, c) => sum + c.commission_amount, 0);
-  const paidCommissions = commissionSchedules.filter(c => c.status === 'paid').reduce((sum, c) => sum + c.commission_amount, 0);
-  const pendingCommissions = commissionSchedules.filter(c => c.status === 'pending' || c.status === 'approved').reduce((sum, c) => sum + c.commission_amount, 0);
-  const disputedCommissions = commissionSchedules.filter(c => c.status === 'disputed').reduce((sum, c) => sum + c.commission_amount, 0);
-  const avgCommissionRate = commissionSchedules.reduce((sum, c) => sum + c.commission_percentage, 0) / commissionSchedules.length || 0;
+  // Legacy register only. Modern payout statements have their own authorized ledger.
+  const sum = (rows:CommissionSchedule[],status?:string) => rows.filter(c=>!status || c.status===status)
+    .reduce((total,c)=>total+Math.round(c.commission_amount*100),0)/100;
+  const totalCommissions = sum(filteredCommissions);
+  const paidCommissions = sum(filteredCommissions,'paid');
+  const pendingCommissions = sum(filteredCommissions,'pending')+sum(filteredCommissions,'approved');
+  const rates=filteredCommissions.filter(c=>c.commission_percentage!=null);
+  const avgCommissionRate = rates.length ? rates.reduce((total,c)=>total+c.commission_percentage,0)/rates.length : null;
+  const salespeople = new Map<string,CommissionSchedule[]>();
+  for (const row of filteredCommissions) {
+    if(!salespeople.has(row.sales_person_id)) salespeople.set(row.sales_person_id,[]);
+    salespeople.get(row.sales_person_id)!.push(row);
+  }
+  const commissionSummary:CommissionSummary[] = Array.from(salespeople,([id,rows])=>({
+    sales_person_id:id,sales_person_name:rows[0].sales_person_name || id,total_deals:new Set(rows.map(c=>c.deal_id)).size,
+    total_commission_amount:sum(rows),paid_commission_amount:sum(rows,'paid'),pending_commission_amount:sum(rows,'pending'),
+    approved_commission_amount:sum(rows,'approved'),disputed_commission_amount:sum(rows,'disputed'),
+  }));
 
+  if(loadError) return <div role="alert">{loadError} <Button onClick={loadCommissionData}>Retry</Button></div>;
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -245,22 +219,18 @@ export default function Commissions() {
 
           </div>
 
-          <div className="flex items-center space-x-3">
-            <Button variant="outline" size="sm">
+          <div className="flex flex-wrap items-center gap-3">
+            {currencies.length>0 && <select aria-label="Register currency" className="px-3 py-2 border rounded-md text-sm" value={registerCurrency} onChange={e=>setRegisterCurrency(e.target.value)}>
+              {currencies.map(code=><option key={code} value={code}>{code}</option>)}
+            </select>}
+            {can('commissions.export') && <Button variant="outline" size="sm" disabled={!filteredCommissions.length}
+              onClick={()=>exportCsv('commission-register',filteredCommissions,['commission_name','sales_person_name','deal_title','client_name','due_date','commission_percentage','commission_amount','currency','status'])}>
               <Download className="h-4 w-4 mr-2" />
               Export Report
-            </Button>
+            </Button>}
             <Button variant="outline" size="sm" onClick={loadCommissionData}>
               <RefreshCw className="h-4 w-4 mr-2" />
               Refresh
-            </Button>
-            <Button variant="outline" size="sm" onClick={syncMissingCommissions}>
-              <Target className="h-4 w-4 mr-2" />
-              Sync Missing
-            </Button>
-            <Button size="sm">
-              <Plus className="h-4 w-4 mr-2" />
-              Process Commissions
             </Button>
           </div>
 
@@ -284,7 +254,7 @@ export default function Commissions() {
                     {formatAmount(totalCommissions)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {commissionSchedules.length} transactions
+                    {filteredCommissions.length} transactions
                   </p>
                 </div>
 
@@ -309,7 +279,7 @@ export default function Commissions() {
                     {formatAmount(paidCommissions)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatPercentage((paidCommissions / totalCommissions) * 100)}
+                    {formatPercentage(totalCommissions ? paidCommissions / totalCommissions * 100 : 0)}
                   </p>
                 </div>
 
@@ -334,7 +304,7 @@ export default function Commissions() {
                     {formatAmount(pendingCommissions)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatPercentage((pendingCommissions / totalCommissions) * 100)}
+                    {formatPercentage(totalCommissions ? pendingCommissions / totalCommissions * 100 : 0)}
                   </p>
                 </div>
 
@@ -429,17 +399,14 @@ export default function Commissions() {
                     <option value="pending">Pending</option>
                     <option value="approved">Approved</option>
                     <option value="paid">Paid</option>
-                    <option value="disputed">Disputed</option>
                   </select>
                   <select
                     value={periodFilter}
                     onChange={(e) => setPeriodFilter(e.target.value)}
                     className="px-3 py-2 border border-gray-300 rounded-md text-sm"
                   >
-                    <option value="current">Current Period</option>
-                    <option value="jan2024">January 2024</option>
-                    <option value="dec2023">December 2023</option>
                     <option value="all">All Periods</option>
+                    {periods.map(period=><option key={period} value={period}>{period}</option>)}
                   </select>
                 </div>
 
@@ -549,20 +516,9 @@ export default function Commissions() {
                                 Mark Paid
                               </Button>
                             )}
-                            {commission.status !== 'paid' && commission.status !== 'cancelled' && can('commissions.edit') && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleStatusUpdate(commission.id, 'disputed')}
-                                className="text-red-600 border-red-200 hover:bg-red-50"
-                              >
-                                <AlertCircle className="h-4 w-4 mr-1" />
-                                Dispute
-                              </Button>
-                            )}
-                            <Button variant="ghost" size="sm">
+                            {commission.deal_id && can('deals.view') && <Button variant="ghost" size="sm" aria-label="Open commission deal" onClick={()=>navigate('/deals/'+commission.deal_id)}>
                               <Eye className="h-4 w-4" />
-                            </Button>
+                            </Button>}
                           </div>
 
                         </div>

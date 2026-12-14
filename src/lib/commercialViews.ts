@@ -55,3 +55,25 @@ export async function dashboardRecords(meta:ViewRow,all:(name:string)=>Promise<V
  const [deals,clients,tasks,payments,exhibitions]=await Promise.all(['deals','clients','tasks','payments','exhibitions'].map(read));
  return {deals,clients,tasks,payments,exhibitions,meta,canCash};
 }
+
+
+/** Use the server balance, including partial receipts and approved credits. */
+export function installmentTiming(row:ViewRow,today:string) {
+  const days = (Date.parse(String(row.due_date).slice(0,10))-Date.parse(today))/86400000;
+  const open = Number(row.remaining_amount)>0 && row.payment_status !== 'Paid' && row.won !== false;
+  const urgency = !open || !Number.isFinite(days) ? undefined :
+    row.payment_status==='Overdue' ? 'Overdue' : days<0 ? undefined :
+    days<=7 ? 'Due Soon' : days<=30 ? 'Upcoming' : 'Future';
+  return {days_until_due:open && Number.isFinite(days) ? days : null,urgency_status:urgency};
+}
+
+export function amountBreakdown<T extends ViewRow>(rows:T[],label:(r:T)=>string,field:string) {
+  const groups = new Map<string,T[]>();
+  for(const row of rows) {
+    const key = label(row) || 'Not recorded';
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key)!.push(row);
+  }
+  return Array.from(groups,([key,items])=>({key,count:items.length,total:totalsLabel(moneyGroups(items,field))}))
+    .sort((a,b)=>a.key.localeCompare(b.key));
+}

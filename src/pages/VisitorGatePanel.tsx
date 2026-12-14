@@ -1,3 +1,4 @@
+import {RecordSelect} from '@/components/RecordSelect';
 import {useEffect,useRef,useState} from 'react';
 import jsQR from 'jsqr';
 import {api,label} from '@/crm/api';
@@ -44,7 +45,7 @@ export default function VisitorGatePanel(){
  const savePolicy=async()=>{setBusy(true);try{await api('intake/gate/policy','PUT',{exhibition_id:Number(event),...policy,reason});setMessage('Event policy recorded. Global feature and verified-mail gates still apply.');}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}};
  const change=async(id:number,action:string)=>{setBusy(true);try{await api(`intake/tickets/${id}`,'POST',{action,reason});setMessage('Ticket '+action+' recorded; old credentials cannot be used.');}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}};
  return <Card className="crm-card"><CardHeader><CardTitle>Visitor tickets &amp; gate</CardTitle><CardDescription>Green Life first-party admission. Registration is not attendance. Online verification is mandatory; a copied QR can be presented by someone else unless staff verify identity.</CardDescription></CardHeader><CardContent className="space-y-5">
-  <div className="max-w-sm space-y-2"><Label htmlFor="gate-event">Gate exhibition ID</Label><Input id="gate-event" type="number" min="1" value={event} onChange={e=>setEvent(e.target.value)}/></div>
+  <div className="max-w-sm space-y-2"><Label htmlFor="gate-event">Gate exhibition</Label><RecordSelect resource="exhibitions" placeholder="Choose exhibition" id="gate-event" value={event} onChange={e=>setEvent(e.target.value)}/></div>
   <p role="status">{available&&policy.enabled?'Online gate verification available':'Admission inactive / unavailable — do not admit'}</p>
   <div ref={outcome} aria-live="polite">{result&&<div role="status" className={'rounded-md border p-4 '+(result.admitted&&!result.replayed?'border-green-300 bg-green-50 text-green-900':result.result==='already_entered'||result.replayed?'border-amber-300 bg-amber-50 text-amber-950':'border-red-300 bg-red-50 text-red-900')}><strong>{result.replayed?'Previously processed command — do not admit twice':result.admitted?'ACCEPTED — verified online':label(result.result)+' — no new admission'}</strong>{result.verified_at&&<p>Verified entry: {new Date(result.verified_at).toLocaleString()} · entry {result.entry_sequence}</p>}</div>}{message&&<p role="alert" className="text-crm-secondary-text">{message}</p>}</div>
   {can('visitors.gate.scan')&&<div className="space-y-4"><div className="flex flex-wrap gap-3"><Button disabled={busy||!available||!policy.enabled} onClick={start}>Start camera</Button><Button variant="outline" disabled={!camera} onClick={stop}>Stop camera</Button></div>

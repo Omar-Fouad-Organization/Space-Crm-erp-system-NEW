@@ -41,11 +41,11 @@ class GranularAuthorizationTest extends TestCase
         foreach ([$this->sales,$this->peer,$this->stranger] as $user) $this->member($user, $this->a['id']);
         $this->member($this->other, $this->b['id']);
         foreach ([[$this->sales,$this->a],[$this->peer,$this->a],[$this->stranger,$this->a],[$this->other,$this->b]] as $i=>[$user,$event]) {
-            $client=$this->save('clients',['name'=>'Client '.$i,'contact_person'=>'Synthetic','email'=>'policy'.$i.'@example.test','type'=>'exhibitor','status'=>'prospect']);
+            $client=app(CrmService::class)->save('clients',['name'=>'Client '.$i,'contact_person'=>'Synthetic','email'=>'policy'.$i.'@example.test','type'=>'exhibitor','status'=>'prospect'],$user);
             $booth=$this->save('booths',['name'=>'POLICY-'.$i,'exhibition_id'=>$event['id'],'size_sqm'=>'10','price'=>'1000','currency'=>$event['currency']]);
             $payload=['name'=>'Policy deal '.$i,'client_id'=>$client['id'],'exhibition_id'=>$event['id'],'booth_id'=>$booth['id'],'salesperson_id'=>$user->id,
                 'type'=>'booth','amount'=>'1000','currency'=>$event['currency'],'status'=>'talking','commission_percentage'=>'5'];
-            $this->deals[]=$this->save('deals',[...$payload,'installments'=>[['name'=>'Policy installment '.$i,'amount'=>'1000','due_date'=>'2027-03-01']]]);
+            $this->deals[]=app(CrmService::class)->save('deals',[...$payload,'installments'=>[['name'=>'Policy installment '.$i,'amount'=>'1000','due_date'=>'2027-03-01']]],$user);
             $this->payloads[]=$payload; $this->clients[]=$client;
         }
         $this->actingAs($this->admin);
@@ -220,7 +220,10 @@ class GranularAuthorizationTest extends TestCase
         $manager=$this->staff('management');$this->member($manager,$this->a['id']);$this->actingAs($manager);
         $audit=$this->getJson('/api/audit')->assertOk()->json('data');foreach($audit as $row){$this->assertArrayNotHasKey('before',$row);$this->assertArrayNotHasKey('after',$row);}
         $this->getJson('/api/workspace/audit?resource=deals&record='.$this->deals[3]['id'])->assertOk()->assertJsonCount(0,'data');
-        $this->actingAs($this->sales);$this->getJson('/api/notifications')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.name','Notice 0');
+        $this->actingAs($this->sales);
+        $notices = collect($this->getJson('/api/notifications')->assertOk()->json('data'));
+        $this->assertSame(['Notice 0'], $notices->pluck('name')->filter(fn($name) => str_starts_with($name,'Notice '))->values()->all());
+        $this->assertFalse($notices->contains(fn($row) => ($row['resource'] ?? null) === 'deals' && ($row['record_id'] ?? null) == $this->deals[3]['id']));
         $this->getJson('/api/workspace/timeline/deals/'.$this->deals[3]['id'])->assertNotFound();
     }
 
@@ -274,6 +277,46 @@ class GranularAuthorizationTest extends TestCase
         $this->getJson('/api/metadata')->assertOk()->assertJsonMissingPath('resources.employees.fields.salary');
     }
 
+    public function test_optional_salary_edits_preserve_the_distinction_between_blank_and_zero(): void
+    {
+        $input=['name'=>'Staff record','user_id'=>$this->sales->id,'department'=>'Sales','position'=>'Salesperson',
+            'hire_date'=>'2027-01-01','salary'=>null,'currency'=>'EGP','status'=>'active'];
+        $employee=$this->save('employees',$input);
+        $path='/api/records/employees/'.$employee['id'];
+        $this->putJson($path,[...$input,'salary'=>'0'])->assertOk()->assertJsonPath('data.salary','0.00');
+        $hr=$this->staff('hr');
+        $this->overrides($hr,['employees.salary.edit'=>false]);
+        $this->actingAs($hr)->putJson($path,$input)->assertForbidden();
+        $this->assertDatabaseHas('employees',['id'=>$employee['id'],'salary'=>'0.00']);
+        $this->actingAs($this->admin)->putJson($path,$input)->assertOk()->assertJsonPath('data.salary',null);
+    }
+
+    public function test_restricted_relationship_labels_and_commissions_are_not_exposed_in_other_views(): void
+    {
+        $this->overrides($this->sales,['clients.view'=>false,'commissions.view'=>false]);
+        DB::table('deals')->where('id',$this->deals[0]['id'])->update(['attributes'=>json_encode(['client_id_label'=>'Private label'])]);
+        $this->actingAs($this->sales)->getJson('/api/records/deals/'.$this->deals[0]['id'])->assertOk()
+            ->assertJsonMissingPath('data.client_id')->assertJsonMissingPath('data.client_id_label');
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonCount(1,'totals')->assertJsonMissingPath('totals.0.commission');
+    }
+
+    public function test_disconnected_or_denied_staff_links_do_not_disclose_cached_directory_data(): void
+    {
+        $employee=$this->save('employees',['name'=>'Sales colleague','user_id'=>$this->sales->id,'department'=>'Sales','position'=>'Salesperson',
+            'hire_date'=>'2027-01-01','currency'=>'EGP','status'=>'active','attributes'=>['manager_id_label'=>'Former manager']]);
+        $meeting=$this->save('meetings',['name'=>'Sales review','deal_id'=>$this->deals[0]['id'],'organizer_id'=>$this->admin->id,
+            'meeting_date'=>'2027-01-10','meeting_time'=>'10:00','duration'=>60,'status'=>'scheduled','attendee_ids'=>[$this->peer->id]]);
+        $hr=$this->staff('hr');
+        $this->member($hr,$this->a['id']);
+        $this->overrides($hr,['users.view'=>false]);
+        $this->actingAs($hr)->getJson('/api/records/employees/'.$employee['id'])->assertOk()
+            ->assertJsonMissingPath('data.manager_id_label')->assertJsonMissingPath('data.email')->assertJsonMissingPath('data.user_id');
+        $this->getJson('/api/records/meetings/'.$meeting['id'])->assertOk()
+            ->assertJsonMissingPath('data.attendee_names')->assertJsonMissingPath('data.attendee_ids')->assertJsonMissingPath('data.organizer_id');
+        $this->actingAs($this->admin)->getJson('/api/records/meetings/'.$meeting['id'])->assertOk()
+            ->assertJsonPath('data.attendee_ids.0',$this->peer->id);
+    }
+
     public function test_current_recipient_access_is_checked_when_background_reminders_run(): void
     {
         $task=$this->save('tasks',['name'=>'Reminder target','exhibition_id'=>$this->a['id'],'assigned_user_id'=>$this->sales->id,
@@ -282,9 +325,11 @@ class GranularAuthorizationTest extends TestCase
             'send_at'=>now()->subMinute(),'channel'=>'in_app','status'=>'pending','attempts'=>0,'created_by'=>$this->admin->id,'created_at'=>now(),'updated_at'=>now()]);
         $payload=[...$this->accessPayload($this->sales),'exhibition_ids'=>[]];
         $this->putJson('/api/authorization/users/'.$this->sales->id,$payload)->assertOk();
+        $inbox = DB::table('notifications')->where('user_id',$this->sales->id)->orderBy('id');
+        $before = $inbox->pluck('id')->all();
         $result=app(\App\Services\WorkflowService::class)->dispatchReminders();
         $this->assertSame(0,$result['sent']);$this->assertSame(1,$result['failed']);
-        $this->assertSame(0,DB::table('notifications')->where('user_id',$this->sales->id)->count());
+        $this->assertSame($before, $inbox->pluck('id')->all());
     }
 
     public function test_immutable_financial_operations_cannot_be_enabled_with_overrides(): void
@@ -330,12 +375,40 @@ class GranularAuthorizationTest extends TestCase
         $this->deleteJson('/api/records/payments/'.DB::table('payments')->value('id'))->assertForbidden();
     }
 
+    public function test_commission_exception_rechecks_won_status_and_preserves_prior_rate(): void
+    {
+        $id=$this->deals[0]['id'];
+        $this->save('deals',[...$this->payloads[0],'status'=>'closed_won'],$id);
+        $finance=$this->staff('finance');
+        $this->member($finance,$this->a['id']);
+        $this->actingAs($finance);
+        $request=$this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$id,
+            'reason'=>'Written special agreement','payload'=>['commission_percentage'=>'7']])->assertCreated()->json('data');
+        $url='/api/workspace/requests/'.$request['id'].'/review';
+        $approval=['decision'=>'approved','review_note'=>'Independent finance review'];
+        $this->postJson($url,$approval)->assertUnprocessable();
+        DB::table('deals')->where('id',$id)->update(['status'=>'talking']);
+        $this->actingAs($this->admin);
+        $this->postJson($url,$approval)->assertUnprocessable();
+        $this->assertDatabaseHas('deals',['id'=>$id,'commission_percentage'=>'5.00']);
+        $this->assertDatabaseHas('workflow_requests',['id'=>$request['id'],'status'=>'pending']);
+    }
+
     public function test_workflow_approval_grant_does_not_require_unrelated_direct_edit_authority(): void
     {
-        $this->actingAs($this->sales);
+        $this->actingAs($this->admin);
+        $this->save('deals',[...$this->payloads[0],'status'=>'closed_won'],$this->deals[0]['id']);
         $request=$this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$this->deals[0]['id'],
             'reason'=>'Synthetic commission review','payload'=>['commission_percentage'=>'12']])->assertCreated()->json('data');
-        $reviewer=$this->staff('sales');$this->member($reviewer,$this->a['id']);
+        foreach (['sales','management'] as $role) {
+            $staff=$this->staff($role);$this->member($staff,$this->a['id']);
+            $this->overrides($staff,['workflow.commission_rate.request'=>true,'workflow.commission_rate.approve'=>true]);
+            $this->actingAs($staff);
+            $this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$this->deals[0]['id'],
+                'reason'=>'Synthetic rate change','payload'=>['commission_percentage'=>'8']])->assertForbidden();
+            $this->postJson('/api/workspace/requests/'.$request['id'].'/review',['decision'=>'approved','review_note'=>'Attempt unauthorized review'])->assertForbidden();
+        }
+        $reviewer=$this->staff('finance');$this->member($reviewer,$this->a['id']);
         $this->overrides($reviewer,['workflow.commission_rate.approve'=>true,'deals.edit'=>false,'deals.pricing.edit'=>false]);$this->actingAs($reviewer);
         $this->postJson('/api/workspace/requests/'.$request['id'].'/review',['decision'=>'approved','review_note'=>'Reviewed synthetic rate'])->assertOk();
         $this->assertDatabaseHas('commissions',['deal_id'=>$this->deals[0]['id'],'amount'=>'120.00']);

@@ -15,9 +15,7 @@ import {
   Brain,
   Bell,
   Settings,
-  TestTube,
   Gauge,
-  Palette,
   LogOut,
   User,
   Users,
@@ -73,18 +71,15 @@ const menuSections = [
     title: 'Intelligence',
     items: [
       { name: 'Analytics', path: '/analytics', icon: ChartColumn, description: 'Business intelligence', page: 'analytics' },
-      { name: 'Advanced Features', path: '/advanced', icon: Brain, description: 'AI-powered CRM features', page: 'advanced', roles: ['super_admin', 'management'] },
+      { name: 'Advanced Features', path: '/advanced', icon: Brain, description: 'Pipeline and collection alerts', page: 'advanced', roles: ['super_admin', 'management'] },
       { name: 'Notifications', path: '/notifications', icon: Bell, description: 'Smart alerts', page: 'notifications' },
       { name: 'System', path: '/settings', icon: Settings, description: 'Configuration', page: 'settings', roles: ['super_admin'] },
     ]
   },
   {
-    title: 'Quality Assurance',
+    title: 'Administration',
     items: [
-      { name: 'User Testing', path: '/user-testing', icon: TestTube, description: 'API & System diagnostics', page: 'settings', roles: ['super_admin'] },
-      { name: 'Performance', path: '/performance', icon: Gauge, description: 'System optimization', page: 'settings', roles: ['super_admin'] },
-      { name: 'Design System', path: '/design', icon: Palette, description: 'UI/UX color palette', page: 'settings', roles: ['super_admin'] },
-      { name: 'Modern Delete', path: '/modern-delete', icon: TestTube, description: 'Modern delete button showcase', page: 'settings', roles: ['super_admin'] },
+      { name: 'System Health', path: '/performance', icon: Gauge, description: 'Performance and data integrity', page: 'diagnostics', roles: ['super_admin'] },
     ]
   },
   {
@@ -120,27 +115,15 @@ export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { companyName } = useSystemSettings();
-  const { hasPageAccess, hasRole, roles,logout,user } = useAuth();
+  const { hasPageAccess, logout, user } = useAuth();
 
-  const canAccessMenuItem = (item: any) => {
-    if (item.page) return hasPageAccess(item.page);
-    // Check if user has specific roles required for this item
-    if (item.roles && item.roles.length > 0) {
-      const hasRequiredRole = item.roles.some((role: string) => hasRole(role));
-      if (!hasRequiredRole) return false;
-    }
-    // Check if user has page access
-    if (item.page) {
-      return hasPageAccess(item.page);
-    }
-    return true;
-  };
+  const canAccessMenuItem = (item: {page:string}) => hasPageAccess(item.page);
 
   const isActive = (path: string) => {
     if (path === '/') {
       return location.pathname === '/' || location.pathname === '/dashboard';
     }
-    return location.pathname.startsWith(path);
+    return location.pathname === path || location.pathname.startsWith(path+'/');
   };
 
   return (
@@ -171,7 +154,7 @@ export function Sidebar() {
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6 custom-scrollbar">
 
-        {menuSections.filter(section => !['Website Management','Registrations & Enquiries','B2B Management'].includes(section.title) || section.items.some(canAccessMenuItem)).map((section) => (
+        {menuSections.filter(section => section.items.some(canAccessMenuItem)).map((section) => (
           <div key={section.title}>
 
             <div className="mb-3">
@@ -230,7 +213,7 @@ export function Sidebar() {
         <div className="flex items-center space-x-3 px-2">
 
           {/* User Profile */}
-          <div className="flex items-center space-x-3 flex-1">
+          <div className="flex items-center space-x-3 flex-1 min-w-0">
 
             <div className="w-8 h-8 bg-gradient-to-br from-green-500 to-blue-600 rounded-full flex items-center justify-center">
               <User className="h-4 w-4 text-white" />
@@ -238,7 +221,7 @@ export function Sidebar() {
 
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-white truncate">
-                admin
+                {user?.name || user?.email}
               </div>
               <div className="text-xs text-slate-300 truncate">
                 {user?.role}

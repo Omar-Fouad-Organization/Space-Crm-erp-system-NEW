@@ -44,6 +44,26 @@ class CrmTest extends TestCase
         foreach (['client_id','permission','password','user_id','deal_id'] as $key) $this->putJson('/api/records/deals/'.$deal['id'],[...$f['payload'],'attributes'=>[$key=>'invalid']])->assertUnprocessable();
         $this->putJson('/api/records/deals/'.$deal['id'],[...$f['payload'],'attributes'=>null])->assertOk();
     }
+    public function test_sales_cannot_select_or_change_the_commission_rate(): void
+    {
+        $f=$this->fixture();
+        $sales=User::factory()->create(['role'=>'sales','status'=>'active']);
+        $this->actingAs($sales);
+        $payload=[...$f['payload'],'salesperson_id'=>$this->admin->id,'created_by'=>$this->admin->id,'commission_percentage'=>'9','commission_amount'=>'900'];
+        $deal=$this->createRecord('deals',$payload);
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'commission_percentage'=>'5.00']);
+        $this->assertDatabaseHas('commissions',['deal_id'=>$deal['id'],'amount'=>'500.00','salesperson_id'=>$sales->id]);
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'created_by'=>$sales->id,'salesperson_id'=>$sales->id]);
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertUnprocessable();
+        unset($payload['commission_percentage'],$payload['commission_amount']);
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertUnprocessable();
+        $payload['salesperson_id']=$sales->id;
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertOk();
+        $this->actingAs($this->admin);
+        $this->putJson('/api/records/deals/'.$deal['id'],[...$payload,'commission_percentage'=>'7'])->assertUnprocessable();
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'commission_percentage'=>'5.00']);
+    }
+
     public function test_original_base_price_tax_discount_and_commission_calculation(): void
     {
         $f=$this->fixture();
@@ -184,6 +204,17 @@ class CrmTest extends TestCase
         }
         $this->getJson('/api/records/clients/'.$f['client']['id'])->assertOk()->assertJsonCount(1,'relations.deals');
     }
+    public function test_user_backlinks_include_their_own_employee_record_and_people_they_manage(): void
+    {
+        $peer=User::factory()->create(['role'=>'sales','status'=>'active']);
+        $basic=['department'=>'Sales','position'=>'Colleague','hire_date'=>'2026-01-01','status'=>'active','currency'=>'EGP'];
+        $own=$this->createRecord('employees',[...$basic,'name'=>'Team leader','user_id'=>$this->admin->id]);
+        $report=$this->createRecord('employees',[...$basic,'name'=>'Colleague','user_id'=>$peer->id,'manager_id'=>$this->admin->id]);
+        $rows=$this->getJson('/api/records/users/'.$this->admin->id)->assertOk()->json('relations.employees');
+        $this->assertEqualsCanonicalizing([$own['id'],$report['id']],array_column($rows,'id'));
+        $this->getJson('/api/records/users/'.$peer->id)->assertOk()->assertJsonCount(1,'relations.employees')
+            ->assertJsonPath('relations.employees.0.id',$report['id']);
+    }
     public function test_linked_client_cannot_differ_from_deal(): void
     {
         $f=$this->fixture(); $deal=$this->createRecord('deals',$f['payload']);
@@ -231,7 +262,15 @@ class CrmTest extends TestCase
         $this->deleteJson('/api/records/sponsorship_packages/'.$package['id'])->assertNoContent();
         $this->putJson('/api/records/booths/'.$f['booth']['id'],[...$f['booth'],'zone'=>'A'])->assertOk();
         $this->deleteJson('/api/records/exhibitions/'.$f['expo']['id'])->assertUnprocessable();
-        $deal=$this->createRecord('deals',[...$f['payload'],'commission_percentage'=>'0']);
+        // Reproduce a historical deal without a linked commission for the deletion check.
+        $key = 'crm.resources.deals.fields.commission_percentage.default';
+        $standard = config($key);
+        config([$key => '0']);
+        try {
+            $deal = $this->createRecord('deals', $f['payload']);
+        } finally {
+            config([$key => $standard]);
+        }
         $this->deleteJson('/api/records/booths/'.$f['booth']['id'])->assertUnprocessable();
         $this->deleteJson('/api/records/deals/'.$deal['id'])->assertNoContent();
         $this->assertDatabaseHas('booths',['id'=>$f['booth']['id'],'status'=>'available']);

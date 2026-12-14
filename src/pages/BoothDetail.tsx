@@ -1,3 +1,8 @@
+import {copyLink} from '@/lib/recordActions';
+import {exportCsv} from '@/crm/api';
+import {useAuth} from '@/contexts/AuthContext';
+import {EditBoothDialog} from '@/components/forms/EditBoothDialog';
+import type {Booth} from '@/services/supabaseService';
 import {linkedBoothDeal,exhibitionProjection,moneyLabel,totalsLabel,metricLabel,recordedMetric,type MoneyGroups} from '@/lib/commercialViews';
 import {all as apiAll,save as apiSave,remove as apiRemove,metadata as apiMetadata} from '@/services/laravelClient';
 import {api} from '@/crm/api';
@@ -56,6 +61,7 @@ import {
 
 // Booth data interface
 interface BoothData {
+  original: Booth;
   currency?:string;
   id: string;
   code: string;
@@ -118,6 +124,8 @@ interface BoothEvent {
 
 const BoothDetail = () => {
   const { boothId } = useParams();
+  const {can}=useAuth();
+  const [editing,setEditing]=useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
   const loadVersion=useRef(0);
@@ -130,7 +138,7 @@ const BoothDetail = () => {
     return ()=>{loadVersion.current++;};
   }, [boothId]);
 
-  const loadBoothData = async()=>{const version=++loadVersion.current;setLoading(true);setBoothData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [booths,deals,expos,clients]=await Promise.all(['booths','deals','exhibitions','clients'].map(read));if(version!==loadVersion.current)return;const b=booths.find(b=>b.id===boothId);if(!b)throw new Error('Booth not found');const deal=linkedBoothDeal(b,deals),client=clients.find(c=>c.id===deal?.client_id),expo=expos.find(e=>e.id===b.exhibition_id);setBoothData({...b,code:b.booth_code,price_per_meter:b.size_sqm&&b.total_price!=null?b.total_price/b.size_sqm:null,is_corner:!!b.is_corner,status:b.status==='Sold'?'Confirmed':b.status,client:client?{...client,name:client.name}:undefined,expo,deal:deal?{...deal,value:deal.deal_value}:undefined,features:b.features||[],analytics:{revenue_generated:deal?.stage==='closed_won'?deal.deal_value:null,visitor_count:recordedMetric(b.visitor_count),lead_conversions:recordedMetric(b.lead_conversions),satisfaction_score:recordedMetric(b.satisfaction_score),utilization_rate:recordedMetric(b.utilization_rate),setup_efficiency:recordedMetric(b.setup_efficiency)},timeline:[]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Booth unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
+  const loadBoothData = async()=>{const version=++loadVersion.current;setLoading(true);setBoothData(null);try{const meta=await apiMetadata();const read=(name:string)=>meta.resources[name]?apiAll(name):Promise.resolve([]);const [booths,deals,expos,clients]=await Promise.all(['booths','deals','exhibitions','clients'].map(read));if(version!==loadVersion.current)return;const b=booths.find(b=>b.id===boothId);if(!b)throw new Error('Booth not found');const deal=linkedBoothDeal(b,deals),client=clients.find(c=>c.id===deal?.client_id),expo=expos.find(e=>e.id===b.exhibition_id);setBoothData({...b,original:b,code:b.booth_code,price_per_meter:b.size_sqm&&b.total_price!=null?b.total_price/b.size_sqm:null,is_corner:!!b.is_corner,status:b.status==='Sold'?'Confirmed':b.status,client:client?{...client,name:client.name}:undefined,expo,deal:deal?{...deal,value:deal.deal_value}:undefined,features:b.features||[],analytics:{revenue_generated:deal?.stage==='closed_won'?deal.deal_value:null,visitor_count:recordedMetric(b.visitor_count),lead_conversions:recordedMetric(b.lead_conversions),satisfaction_score:recordedMetric(b.satisfaction_score),utilization_rate:recordedMetric(b.utilization_rate),setup_efficiency:recordedMetric(b.setup_efficiency)},timeline:[...(b.created_at?[{id:'created',title:'Booth created',date:b.created_at,user:b.created_by_label||'Organizer',type:'event',status:'completed',description:b.name}]:[]),...(deal?[{id:'deal',title:deal.title,date:deal.created_at,user:deal.created_by_name||'Organizer',type:'reservation',status:deal.status,description:deal.client_name}]:[])]} as any);}catch(error){if(version===loadVersion.current)toast({title:'Booth unavailable',description:(error as Error).message,variant:'destructive'});}finally{if(version===loadVersion.current)setLoading(false);}};
 
   const formatCurrency = (amount:unknown) => moneyLabel(amount,boothData?.currency);
 
@@ -195,6 +203,7 @@ const BoothDetail = () => {
   return (
     <div className="space-y-6">
       <div className="space-y-6">
+        <EditBoothDialog isOpen={editing} booth={boothData.original} onClose={()=>setEditing(false)} onSuccess={()=>{setEditing(false);void loadBoothData();}}/>
         {/* Custom header for booth detail */}
         <div className="bg-white border-b">
           <div className="px-6 py-4">
@@ -230,15 +239,15 @@ const BoothDetail = () => {
 
             <div className="flex items-center justify-end mt-4">
               <div className="flex items-center space-x-3">
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" onClick={()=>void copyLink(window.location.href)}>
                   <Share2 className="h-4 w-4 mr-2" />
                   Share
                 </Button>
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" disabled={!can('booths.export')} onClick={()=>void exportCsv('booths',[boothData.original],['booth_code','expo_name','hall','zone','size_sqm','total_price','currency','status'])}>
                   <Download className="h-4 w-4 mr-2" />
                   Export
                 </Button>
-                <Button size="sm">
+                <Button size="sm" disabled={!can('booths.edit')} onClick={()=>setEditing(true)}>
                   <Edit className="h-4 w-4 mr-2" />
                   Edit Booth
                 </Button>
@@ -290,7 +299,7 @@ const BoothDetail = () => {
                       <div className="border-t pt-2" />
                       <div className="flex justify-between">
                         <span className="text-gray-600">Type</span>
-                        <span className="font-medium">{boothData.is_corner ? 'Corner' : 'Standard'}</span>
+                        <span className="font-medium">{boothData.is_corner ? 'Corner' : boothData.original.booth_type}</span>
                       </div>
                     </div>
 
@@ -495,21 +504,21 @@ const BoothDetail = () => {
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2">
-                      <Button variant="outline" className="w-full justify-start">
+                      <Button variant="outline" className="w-full justify-start" disabled={!can('booths.edit')} onClick={()=>setEditing(true)}>
                         <Edit className="h-4 w-4 mr-2" />
                         Edit Booth Details
                       </Button>
-                      <Button variant="outline" className="w-full justify-start">
+                      <Button variant="outline" className="w-full justify-start" disabled={boothData.deal?!can('deals.view'):!can('deals.create')||boothData.status!=='Available'} onClick={()=>navigate(boothData.deal?'/deals/'+boothData.deal.id:'/deals?create=1&exhibition='+boothData.original.exhibition_id+'&booth='+boothData.id)}>
                         <Users className="h-4 w-4 mr-2" />
-                        Assign Client
+                        {boothData.deal?'View linked deal':'Assign through a deal'}
                       </Button>
-                      <Button variant="outline" className="w-full justify-start">
+                      <Button variant="outline" className="w-full justify-start" disabled={!can('tasks.create')} onClick={()=>navigate('/tasks?create=1&exhibition='+boothData.original.exhibition_id+'&setup='+encodeURIComponent(boothData.code)+(boothData.deal?'&deal='+boothData.deal.id:''))}>
                         <Calendar className="h-4 w-4 mr-2" />
                         Schedule Setup
                       </Button>
-                      <Button variant="outline" className="w-full justify-start">
+                      <Button variant="outline" className="w-full justify-start" disabled={!boothData.deal||!can('documents.create')} onClick={()=>navigate('/contracts?create=1&deal='+boothData.deal.id)}>
                         <FileText className="h-4 w-4 mr-2" />
-                        Generate Contract
+                        Create linked contract
                       </Button>
                     </CardContent>
                   </Card>
