@@ -35,3 +35,14 @@ test('operations section and exhibition changes never render rows from a differe
  assert.equal(currentOperations(key,old),old.value);
  for(const next of [operationsKey(7,'meetings','','','','',1),operationsKey(8,'hosted','','','','',1),operationsKey(7,'hosted','2027-01-01','','','',1),operationsKey(7,'hosted','','','','',2)])assert.equal(currentOperations(next,old),null);
 });
+
+test('staff use named record choices instead of manual relationship IDs',()=>{
+ const source=path=>fs.readFileSync(new URL('../src/'+path+'.tsx',import.meta.url),'utf8');
+ for(const page of ['pages/B2BWorkspace','pages/RegistrationWorkspace','pages/VisitorAttendancePanel','pages/VisitorGatePanel','components/finance/CommissionLedgerWorkspace']){
+   assert.match(source(page),/<RecordSelect resource="exhibitions"/,page);
+   assert.doesNotMatch(source(page),/<Input[^>]*type="number"[^>]*value=\{event\}/,page);
+ }
+ for(const page of ['b2b/PortalAdministration','b2b/OnsiteOperations','pages/SponsorDeliverables','components/forms/ComprehensiveDealForm']){
+   assert.doesNotMatch(source(page),/(?:participant ID|Employee ID|Enter user ID|membership ID)\b/i,page);
+ }
+});

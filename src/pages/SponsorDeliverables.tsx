@@ -1,3 +1,4 @@
+import {RecordSelect} from '@/components/RecordSelect';
 import { FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, label } from '@/crm/api';
@@ -164,11 +165,11 @@ export function SponsorDeliverables({ exhibitions }: { exhibitions: Option[] }) 
           <option value="">All exhibitions</option>{exhibitions.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select></label>
         <label>Sponsor<Input value={filters.sponsor} onChange={e => setFilters({ ...filters, sponsor: e.target.value })} maxLength={100} /></label>
-        <label>Deal reference<Input type="number" min="1" value={filters.deal} onChange={e => setFilters({ ...filters, deal: e.target.value })} /></label>
+        <label>Deal<RecordSelect resource="deals" placeholder="All deals" value={filters.deal} onChange={e => setFilters({ ...filters, deal: e.target.value })} /></label>
         <label>Status<select className={selectClass} value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}>
           <option value="">All statuses</option>{statuses.map(status => <option key={status} value={status}>{label(status)}</option>)}
         </select></label>
-        <label>Employee ID<Input type="number" min="1" value={filters.employee} onChange={e => setFilters({ ...filters, employee: e.target.value })} /></label>
+        <label>Employee<RecordSelect resource="users" placeholder="All employees" value={filters.employee} onChange={e => setFilters({ ...filters, employee: e.target.value })} /></label>
         <label>Due on or before<Input type="date" value={filters.due} onChange={e => setFilters({ ...filters, due: e.target.value })} /></label>
         <Button type="submit" variant="outline" className="self-end">Apply filters</Button>
       </form>
