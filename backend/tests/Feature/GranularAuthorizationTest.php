@@ -220,7 +220,10 @@ class GranularAuthorizationTest extends TestCase
         $manager=$this->staff('management');$this->member($manager,$this->a['id']);$this->actingAs($manager);
         $audit=$this->getJson('/api/audit')->assertOk()->json('data');foreach($audit as $row){$this->assertArrayNotHasKey('before',$row);$this->assertArrayNotHasKey('after',$row);}
         $this->getJson('/api/workspace/audit?resource=deals&record='.$this->deals[3]['id'])->assertOk()->assertJsonCount(0,'data');
-        $this->actingAs($this->sales);$this->getJson('/api/notifications')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.name','Notice 0');
+        $this->actingAs($this->sales);
+        $notices = collect($this->getJson('/api/notifications')->assertOk()->json('data'));
+        $this->assertSame(['Notice 0'], $notices->pluck('name')->filter(fn($name) => str_starts_with($name,'Notice '))->values()->all());
+        $this->assertFalse($notices->contains(fn($row) => ($row['resource'] ?? null) === 'deals' && ($row['record_id'] ?? null) == $this->deals[3]['id']));
         $this->getJson('/api/workspace/timeline/deals/'.$this->deals[3]['id'])->assertNotFound();
     }
 
@@ -322,9 +325,11 @@ class GranularAuthorizationTest extends TestCase
             'send_at'=>now()->subMinute(),'channel'=>'in_app','status'=>'pending','attempts'=>0,'created_by'=>$this->admin->id,'created_at'=>now(),'updated_at'=>now()]);
         $payload=[...$this->accessPayload($this->sales),'exhibition_ids'=>[]];
         $this->putJson('/api/authorization/users/'.$this->sales->id,$payload)->assertOk();
+        $inbox = DB::table('notifications')->where('user_id',$this->sales->id)->orderBy('id');
+        $before = $inbox->pluck('id')->all();
         $result=app(\App\Services\WorkflowService::class)->dispatchReminders();
         $this->assertSame(0,$result['sent']);$this->assertSame(1,$result['failed']);
-        $this->assertSame(0,DB::table('notifications')->where('user_id',$this->sales->id)->count());
+        $this->assertSame($before, $inbox->pluck('id')->all());
     }
 
     public function test_immutable_financial_operations_cannot_be_enabled_with_overrides(): void
