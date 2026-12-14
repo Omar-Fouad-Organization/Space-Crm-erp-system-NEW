@@ -343,10 +343,22 @@ class WorkflowTest extends TestCase
             "amount" => "750.00",
             "discount_percentage" => "25.00",
         ]);
+        $this->postJson('/api/workspace/requests', [
+            'kind'=>'commission_rate','deal_id'=>$f['deal']['id'],'reason'=>'Unfinished transaction',
+            'payload'=>['commission_percentage'=>'12'],
+        ])->assertUnprocessable();
+        $this->putJson('/api/records/deals/'.$f['deal']['id'], [
+            ...$f['payload'], 'amount'=>'750', 'discount_percentage'=>'25', 'status'=>'closed_won',
+        ])->assertOk();
         $rate = $this->request("commission_rate", $f, [
             "payload" => ["commission_percentage" => "12"],
         ]);
-        $this->approve($rate)->assertOk();
+        $this->approve($rate)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role'=>'finance','status'=>'active']));
+        $this->postJson('/api/workspace/requests/'.$rate['id'].'/review', [
+            'decision'=>'approved','review_note'=>'Reviewed commission exception',
+        ])->assertOk();
+        $this->actingAs($this->admin);
         $this->assertDatabaseHas("commissions", [
             "deal_id" => $f["deal"]["id"],
             "amount" => "120.00",

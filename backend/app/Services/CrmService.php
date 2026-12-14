@@ -208,7 +208,11 @@ class CrmService
 
     public function save(string $resource, array $input, $user, ?int $id = null): array
     {
-        $config = $this->authorize($resource, $user, !($this->approvedChange && app(PermissionPolicy::class)->enabled()));
+        // A reviewed rate exception reuses the locked deal's existing links. Finance need not edit booths.
+        $rateReview = $resource === 'deals' && $id && $this->approvedChange && $this->approvedWorkflowId
+            && DB::table('workflow_requests')->where('id',$this->approvedWorkflowId)->where('deal_id',$id)
+                ->where('kind','commission_rate')->where('status','pending')->exists();
+        $config = $this->authorize($resource, $user, !$rateReview && !($this->approvedChange && app(PermissionPolicy::class)->enabled()));
         $policy = app(PermissionPolicy::class);
         if ($policy->enabled()) foreach (['authorization_scoped','all_exhibitions','permission_overrides','exhibition_ids','permissions'] as $key) {
             abort_if(array_key_exists($key, $input), 422, 'Use the confirmed authorization editor for security changes.');
@@ -219,7 +223,11 @@ class CrmService
         if($resource==='deals' && !$this->approvedChange) {
             $old=$id ? DB::table('deals')->find($id):null;
             if((float)($input['discount_percentage']??0)>20 && (!$old || (float)$old->discount_percentage!==(float)$input['discount_percentage'])) $this->invalid('discount_percentage','Discounts above 20% require a workflow approval. Create the deal at the standard price, then request approval.');
-            if((float)($input['commission_percentage']??0)>10 && (!$old || (float)$old->commission_percentage!==(float)$input['commission_percentage'])) $this->invalid('commission_percentage','Commission rates above 10% require a workflow approval.');
+            // Creation always uses the server policy, including legacy clients sending their own preview.
+            if (!$id) $input['commission_percentage'] = $config['fields']['commission_percentage']['default'];
+            foreach (['commission_percentage','commission_rate','commission_amount','commission_potential'] as $field) {
+                if (is_array($input['attributes'] ?? null)) unset($input['attributes'][$field]);
+            }
 
         }
         abort_if($resource === 'commissions' && !$id, 422, 'Commissions are generated from deals.');
@@ -273,7 +281,7 @@ class CrmService
             $rules['attendee_ids'] = 'sometimes|array|max:100';
             $rules['attendee_ids.*'] = 'integer|distinct|exists:users,id';
         }
-        if ($policy->enabled()) {
+        if (!$rateReview && $policy->enabled()) {
             $references = array_filter($config['fields'], fn ($field) => $field['type'] === 'relation');
             if (isset($rules['exhibition_id'])) $references['exhibition_id'] = ['resource' => 'exhibitions'];
             foreach ($references as $field => $reference) {
@@ -286,14 +294,30 @@ class CrmService
         }
         $validated = Validator::make($input, $rules)->validate();
         foreach ($config['fields'] as $key=>$field) {
-            if ($field['type']==='relation' && !empty($validated[$key])) { $this->authorize($field['resource'],$user); $this->checkRecord($field['resource'],(int)$validated[$key],$user); }
+            if (!$rateReview && $field['type']==='relation' && !empty($validated[$key])) { $this->authorize($field['resource'],$user); $this->checkRecord($field['resource'],(int)$validated[$key],$user); }
         }
-        return DB::transaction(function () use ($resource, $validated, $id, $user) {
+        return DB::transaction(function () use ($resource, $validated, $id, $user, $rateReview) {
             app(AccountingSalesPosting::class)->guardLegacy($resource, $id, $validated);
             $before = $id ? DB::table($resource)->where('id', $id)->lockForUpdate()->first() : null;
             abort_if($id && !$before, 404, 'Record not found.');
             if ($resource==='messages' && $before && $before->created_by!==$user->id && !in_array($user->role,['super_admin','management'])) abort(403,'Only the author or an administrator can edit this message.');
             $data = $validated;
+            if ($rateReview) {
+                abort_unless($before->status === 'closed_won' && in_array($user->role,['super_admin','finance'],true),403);
+                foreach ($data as $field=>$value) {
+                    if ($field !== 'commission_percentage' && (string)$value !== (string)($before->$field ?? '')) {
+                        $this->invalid($field,'A rate exception cannot change other deal fields.');
+                    }
+                }
+            }
+            if ($resource === 'deals' && $before && !$this->approvedChange) {
+                if (array_key_exists('commission_percentage', $data) && ($data['commission_percentage'] === null
+                    ? $before->commission_percentage !== null
+                    : $before->commission_percentage === null || $this->cents($data['commission_percentage']) !== $this->cents($before->commission_percentage))) {
+                    $this->invalid('commission_percentage', 'Use a reviewed commission rate exception on a won deal.');
+                }
+                $data['commission_percentage'] = $before->commission_percentage;
+            }
             if (app(PermissionPolicy::class)->enabled() && $resource === 'commissions' && $before) {
                 foreach ($data as $key => $value) {
                     $changed = match ($key) {

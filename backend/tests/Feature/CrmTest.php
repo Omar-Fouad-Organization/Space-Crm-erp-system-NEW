@@ -44,6 +44,23 @@ class CrmTest extends TestCase
         foreach (['client_id','permission','password','user_id','deal_id'] as $key) $this->putJson('/api/records/deals/'.$deal['id'],[...$f['payload'],'attributes'=>[$key=>'invalid']])->assertUnprocessable();
         $this->putJson('/api/records/deals/'.$deal['id'],[...$f['payload'],'attributes'=>null])->assertOk();
     }
+    public function test_sales_cannot_select_or_change_the_commission_rate(): void
+    {
+        $f=$this->fixture();
+        $sales=User::factory()->create(['role'=>'sales','status'=>'active']);
+        $this->actingAs($sales);
+        $payload=[...$f['payload'],'salesperson_id'=>$sales->id,'commission_percentage'=>'9','commission_amount'=>'900'];
+        $deal=$this->createRecord('deals',$payload);
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'commission_percentage'=>'5.00']);
+        $this->assertDatabaseHas('commissions',['deal_id'=>$deal['id'],'amount'=>'500.00']);
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertUnprocessable();
+        unset($payload['commission_percentage'],$payload['commission_amount']);
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertOk();
+        $this->actingAs($this->admin);
+        $this->putJson('/api/records/deals/'.$deal['id'],[...$payload,'commission_percentage'=>'7'])->assertUnprocessable();
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'commission_percentage'=>'5.00']);
+    }
+
     public function test_original_base_price_tax_discount_and_commission_calculation(): void
     {
         $f=$this->fixture();
@@ -242,7 +259,15 @@ class CrmTest extends TestCase
         $this->deleteJson('/api/records/sponsorship_packages/'.$package['id'])->assertNoContent();
         $this->putJson('/api/records/booths/'.$f['booth']['id'],[...$f['booth'],'zone'=>'A'])->assertOk();
         $this->deleteJson('/api/records/exhibitions/'.$f['expo']['id'])->assertUnprocessable();
-        $deal=$this->createRecord('deals',[...$f['payload'],'commission_percentage'=>'0']);
+        // Reproduce a historical deal without a linked commission for the deletion check.
+        $key = 'crm.resources.deals.fields.commission_percentage.default';
+        $standard = config($key);
+        config([$key => '0']);
+        try {
+            $deal = $this->createRecord('deals', $f['payload']);
+        } finally {
+            config([$key => $standard]);
+        }
         $this->deleteJson('/api/records/booths/'.$f['booth']['id'])->assertUnprocessable();
         $this->deleteJson('/api/records/deals/'.$deal['id'])->assertNoContent();
         $this->assertDatabaseHas('booths',['id'=>$f['booth']['id'],'status'=>'available']);

@@ -154,6 +154,12 @@ class WorkflowService
         $this->crm->authorize("deals", $user);
         $this->access->check("deals", $v["deal_id"], $user);
         if (app(PermissionPolicy::class)->enabled()) app(PermissionPolicy::class)->authorize('workflow.'.$v['kind'].'.request', $user);
+        if ($v['kind'] === 'commission_rate') {
+            abort_unless(in_array($user->role,['super_admin','finance'],true),403);
+            if (DB::table('deals')->where('id',$v['deal_id'])->value('status') !== 'closed_won') {
+                $this->fail('Commission exceptions require a won deal.');
+            }
+        }
         $financial = in_array($v["kind"], [
             "refund",
             "receipt_reversal",
@@ -166,7 +172,7 @@ class WorkflowService
                 $this->fail("Enter a positive adjustment amount.");
             }
         } else {
-            if (!app(PermissionPolicy::class)->enabled()) $this->crm->authorize("deals", $user, true);
+            if ($v['kind'] !== 'commission_rate' && !app(PermissionPolicy::class)->enabled()) $this->crm->authorize("deals", $user, true);
             $p = $v["payload"] ?? [];
             $rules = match ($v["kind"]) {
                 "discount" => [
@@ -252,7 +258,6 @@ class WorkflowService
     }
     public function review(int $id, array $input, $user): array
     {
-        if (!app(PermissionPolicy::class)->enabled()) abort_unless(in_array($user->role, ["super_admin", "management"]), 403);
         $v = Validator::make($input, [
             "decision" => ["required", Rule::in(["approved", "rejected"])],
             "review_note" => "required|string|min:8|max:5000",
@@ -263,6 +268,16 @@ class WorkflowService
                 ->lockForUpdate()
                 ->first();
             abort_unless($w, 404);
+            if ($w->kind === 'commission_rate') {
+                abort_unless(in_array($user->role,['super_admin','finance'],true),403);
+                if ($v['decision'] === 'approved') {
+                    $maker = DB::table('users')->where('id',$w->requested_by)->lockForUpdate()->first();
+                    abort_unless($maker && $maker->status === 'active' && in_array($maker->role,['super_admin','finance'],true),403);
+                    if (app(PermissionPolicy::class)->enabled()) app(PermissionPolicy::class)->authorize('workflow.commission_rate.request',$maker);
+                }
+            } elseif (!app(PermissionPolicy::class)->enabled()) {
+                abort_unless(in_array($user->role,['super_admin','management'],true),403);
+            }
             if (app(PermissionPolicy::class)->enabled()) {
                 $this->access->check('deals', $w->deal_id, $user);
                 app(PermissionPolicy::class)->authorize('workflow.'.$w->kind.'.approve', $user);
@@ -280,6 +295,7 @@ class WorkflowService
                 ->lockForUpdate()
                 ->first();
             if ($v["decision"] === "approved") {
+                if ($w->kind === 'commission_rate' && $deal->status !== 'closed_won') $this->fail('Commission exceptions require a won deal.');
                 app(AccountingSalesPosting::class)->guardAdjustment($deal->id, $w->kind);
                 app(CommissionLedger::class)->guardFinancialWrite($deal->id);
                 $this->validateLinks((array) $w);
@@ -386,7 +402,9 @@ class WorkflowService
                         $data["reservation_expires_at"],
                         $data["won_at"],
                     );
-                    $data = [...$data, ...$p];
+                    $data = [...$data, ...($w->kind === 'commission_rate'
+                        ? ['commission_percentage' => $p['commission_percentage']]
+                        : ['discount_percentage' => $p['discount_percentage']])];
                     if ($w->kind === "discount") {
                         if ($deal->base_price === null) {
                             $this->fail(

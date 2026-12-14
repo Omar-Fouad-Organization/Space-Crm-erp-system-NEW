@@ -224,7 +224,7 @@ class CommissionLedgerTest extends TestCase
     {
         $f = $this->fixture('1000'); $this->receipt($f, '200');
         $w = app(WorkflowService::class)->request(['kind' => 'commission_rate', 'deal_id' => $f['deal']['id'], 'reason' => 'Synthetic future-only rate policy', 'payload' => ['commission_percentage' => '6']], $this->admin);
-        app(WorkflowService::class)->review($w['id'], ['decision' => 'approved', 'review_note' => 'Independent future policy approval'], $this->manager);
+        app(WorkflowService::class)->review($w['id'], ['decision' => 'approved', 'review_note' => 'Independent future policy approval'], User::factory()->create(['role'=>'finance','status'=>'active']));
         $this->receipt($f, '800');
         $b = app(CommissionLedger::class)->balances($f['account']->id);
         $this->assertSame(6000, $b['earned_delta']);

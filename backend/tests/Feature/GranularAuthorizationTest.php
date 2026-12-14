@@ -370,12 +370,40 @@ class GranularAuthorizationTest extends TestCase
         $this->deleteJson('/api/records/payments/'.DB::table('payments')->value('id'))->assertForbidden();
     }
 
+    public function test_commission_exception_rechecks_won_status_and_preserves_prior_rate(): void
+    {
+        $id=$this->deals[0]['id'];
+        $this->save('deals',[...$this->payloads[0],'status'=>'closed_won'],$id);
+        $finance=$this->staff('finance');
+        $this->member($finance,$this->a['id']);
+        $this->actingAs($finance);
+        $request=$this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$id,
+            'reason'=>'Written special agreement','payload'=>['commission_percentage'=>'7']])->assertCreated()->json('data');
+        $url='/api/workspace/requests/'.$request['id'].'/review';
+        $approval=['decision'=>'approved','review_note'=>'Independent finance review'];
+        $this->postJson($url,$approval)->assertUnprocessable();
+        DB::table('deals')->where('id',$id)->update(['status'=>'talking']);
+        $this->actingAs($this->admin);
+        $this->postJson($url,$approval)->assertUnprocessable();
+        $this->assertDatabaseHas('deals',['id'=>$id,'commission_percentage'=>'5.00']);
+        $this->assertDatabaseHas('workflow_requests',['id'=>$request['id'],'status'=>'pending']);
+    }
+
     public function test_workflow_approval_grant_does_not_require_unrelated_direct_edit_authority(): void
     {
-        $this->actingAs($this->sales);
+        $this->actingAs($this->admin);
+        $this->save('deals',[...$this->payloads[0],'status'=>'closed_won'],$this->deals[0]['id']);
         $request=$this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$this->deals[0]['id'],
             'reason'=>'Synthetic commission review','payload'=>['commission_percentage'=>'12']])->assertCreated()->json('data');
-        $reviewer=$this->staff('sales');$this->member($reviewer,$this->a['id']);
+        foreach (['sales','management'] as $role) {
+            $staff=$this->staff($role);$this->member($staff,$this->a['id']);
+            $this->overrides($staff,['workflow.commission_rate.request'=>true,'workflow.commission_rate.approve'=>true]);
+            $this->actingAs($staff);
+            $this->postJson('/api/workspace/requests',['kind'=>'commission_rate','deal_id'=>$this->deals[0]['id'],
+                'reason'=>'Synthetic rate change','payload'=>['commission_percentage'=>'8']])->assertForbidden();
+            $this->postJson('/api/workspace/requests/'.$request['id'].'/review',['decision'=>'approved','review_note'=>'Attempt unauthorized review'])->assertForbidden();
+        }
+        $reviewer=$this->staff('finance');$this->member($reviewer,$this->a['id']);
         $this->overrides($reviewer,['workflow.commission_rate.approve'=>true,'deals.edit'=>false,'deals.pricing.edit'=>false]);$this->actingAs($reviewer);
         $this->postJson('/api/workspace/requests/'.$request['id'].'/review',['decision'=>'approved','review_note'=>'Reviewed synthetic rate'])->assertOk();
         $this->assertDatabaseHas('commissions',['deal_id'=>$this->deals[0]['id'],'amount'=>'120.00']);

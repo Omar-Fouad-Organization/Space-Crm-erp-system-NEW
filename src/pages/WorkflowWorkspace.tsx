@@ -502,7 +502,7 @@ export default function WorkflowWorkspace() {
                 key={kind + finance}
                 title="New Approval Request"
                 fields={[
-                  ref("deal_id", "Related Deal", list("deals")),
+                  ref("deal_id", "Related Deal", list("deals").filter(d => kind !== 'commission_rate' || d.source_stage === 'closed_won')),
                   ...(["refund", "receipt_reversal"].includes(kind)
                     ? [ref("payment_id", "Original Receipt", list("payments"))]
                     : []),

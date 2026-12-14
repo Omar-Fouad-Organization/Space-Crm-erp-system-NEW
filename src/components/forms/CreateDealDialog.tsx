@@ -113,7 +113,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
     discount_amount: '',
     tax_percentage: '14',
     tax_amount: '',
-    commission_percentage: '5',
     commission_amount: '',
     total_amount: '',
     payment_plan_type: 'full_payment',
@@ -136,7 +135,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
   // Auto-calculate financial values
   useEffect(() => {
     if (cashPolicy === null) return;
-    const preview = dealPricingPreview(formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, cashPolicy);
+    const preview = dealPricingPreview(formData.base_price, formData.discount_percentage, formData.tax_percentage, '5', cashPolicy);
     if (!preview) return;
     const totalAmount = Number(preview.total_amount);
 
@@ -157,7 +156,7 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         installments: updatedInstallments
       }));
     }
-  }, [formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.commission_percentage, formData.payment_plan_type, cashPolicy]);
+  }, [formData.base_price, formData.discount_percentage, formData.tax_percentage, formData.payment_plan_type, cashPolicy]);
 
   // Load booth data directly from Booths page using boothService
   const loadBooths = async()=>{setLoadingBooths(true);try{const rows=await boothService.getAll();setBooths(rows.filter(b=>b.status==='Available'));}catch(error){toast({title:'Booths unavailable',description:(error as Error).message,variant:'destructive'});}finally{setLoadingBooths(false);}};
@@ -343,8 +342,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         discount_amount: parseFloat(formData.discount_amount) || 0,
         tax_percentage: parseFloat(formData.tax_percentage) || 0,
         tax_amount: parseFloat(formData.tax_amount) || 0,
-        commission_percentage: parseFloat(formData.commission_percentage) || 0,
-        commission_amount: parseFloat(formData.commission_amount) || 0,
         total_amount: parseFloat(formData.total_amount) || 0,
         payment_plan_type: formData.payment_plan_type,
         payment_method: formData.payment_method,
@@ -397,7 +394,6 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
         discount_amount: '',
         tax_percentage: '14',
         tax_amount: '',
-        commission_percentage: '5',
         commission_amount: '',
         total_amount: '',
         payment_plan_type: 'full_payment',
@@ -781,11 +777,10 @@ const CreateDealDialog: React.FC<CreateDealDialogProps> = ({
                         <div className="relative">
                           <Percent className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input
-                            type="number"
-                            value={formData.commission_percentage}
-                            onChange={(e) => setFormData(prev => ({ ...prev, commission_percentage: e.target.value }))}
-                            placeholder="5"
-                            className="pl-10 border-[#E4E7EC] focus:border-[#2BB0E6] bg-white"
+                            value="5"
+                            readOnly
+                            aria-label="Standard commission percentage"
+                            className="pl-10 bg-gray-50"
                           />
                         </div>
                       </div>
