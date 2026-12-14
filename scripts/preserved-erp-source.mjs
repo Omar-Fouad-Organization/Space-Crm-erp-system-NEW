@@ -38,6 +38,10 @@ export function expectedPreservedSource(path, before) {
     let expected="import FloorplanWorkspace from '@/components/floorplan/FloorplanWorkspace';\n"+before;
     expected=expected.replace('<PhysicalFloorplan','<FloorplanWorkspace');
     expected=expected.replace('                    exhibitions={list("exhibitions")}\n                  />','                    exhibitions={list("exhibitions")}\n                    onInventoryChange={load}\n                  />');
+    // Only won deals are eligible for commission exceptions. Preserve the other request lists.
+    const dealPicker = 'ref("deal_id", "Related Deal", list("deals"))';
+    assert.equal(expected.split(dealPicker).length, 2);
+    expected = expected.replace(dealPicker, `ref("deal_id", "Related Deal", list("deals").filter(d => kind !== 'commission_rate' || d.source_stage === 'closed_won'))`);
     const start=expected.indexOf('                  <ActionForm\n                    title="Position Booth on Floor Plan"');
     const end=expected.indexOf('                  <ActionForm\n                    title="Set Reservation Expiry"',start);
     assert.ok(start>=0&&end>start,'Original floor-plan numeric form anchor');
