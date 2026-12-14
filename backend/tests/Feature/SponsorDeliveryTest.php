@@ -21,7 +21,6 @@ class SponsorDeliveryTest extends TestCase
         $manager = $f['manager'];
         $worker = $f['worker'];
         $terms = Fixture::terms($worker);
-        DB::table('user_permission_overrides')->insert(['user_id' => $worker->id, 'permission' => 'documents.view', 'allowed' => false, 'granted_by' => $manager->id]);
         config(['sponsor_delivery.enabled' => false]);
         $this->actingAs($manager)->getJson($base)->assertStatus(503);
         config(['sponsor_delivery.enabled' => true]);
