@@ -142,7 +142,9 @@ class WorkflowTest extends TestCase
             "status" => $won ? "closed_won" : "talking",
             "commission_percentage" => "5",
         ];
+        $this->actingAs($this->sales);
         $deal = $this->record("deals", $payload);
+        $this->actingAs($this->admin);
         $schedule = $this->record("payment_schedules", [
             "name" => "Installment " . $suffix,
             "deal_id" => $deal["id"],

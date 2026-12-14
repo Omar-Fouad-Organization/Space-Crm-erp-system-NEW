@@ -45,7 +45,7 @@ class GranularAuthorizationTest extends TestCase
             $booth=$this->save('booths',['name'=>'POLICY-'.$i,'exhibition_id'=>$event['id'],'size_sqm'=>'10','price'=>'1000','currency'=>$event['currency']]);
             $payload=['name'=>'Policy deal '.$i,'client_id'=>$client['id'],'exhibition_id'=>$event['id'],'booth_id'=>$booth['id'],'salesperson_id'=>$user->id,
                 'type'=>'booth','amount'=>'1000','currency'=>$event['currency'],'status'=>'talking','commission_percentage'=>'5'];
-            $this->deals[]=$this->save('deals',[...$payload,'installments'=>[['name'=>'Policy installment '.$i,'amount'=>'1000','due_date'=>'2027-03-01']]]);
+            $this->deals[]=app(CrmService::class)->save('deals',[...$payload,'installments'=>[['name'=>'Policy installment '.$i,'amount'=>'1000','due_date'=>'2027-03-01']]],$user);
             $this->payloads[]=$payload; $this->clients[]=$client;
         }
         $this->actingAs($this->admin);

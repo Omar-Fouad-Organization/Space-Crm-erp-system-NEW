@@ -49,12 +49,15 @@ class CrmTest extends TestCase
         $f=$this->fixture();
         $sales=User::factory()->create(['role'=>'sales','status'=>'active']);
         $this->actingAs($sales);
-        $payload=[...$f['payload'],'salesperson_id'=>$sales->id,'commission_percentage'=>'9','commission_amount'=>'900'];
+        $payload=[...$f['payload'],'salesperson_id'=>$this->admin->id,'created_by'=>$this->admin->id,'commission_percentage'=>'9','commission_amount'=>'900'];
         $deal=$this->createRecord('deals',$payload);
         $this->assertDatabaseHas('deals',['id'=>$deal['id'],'commission_percentage'=>'5.00']);
-        $this->assertDatabaseHas('commissions',['deal_id'=>$deal['id'],'amount'=>'500.00']);
+        $this->assertDatabaseHas('commissions',['deal_id'=>$deal['id'],'amount'=>'500.00','salesperson_id'=>$sales->id]);
+        $this->assertDatabaseHas('deals',['id'=>$deal['id'],'created_by'=>$sales->id,'salesperson_id'=>$sales->id]);
         $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertUnprocessable();
         unset($payload['commission_percentage'],$payload['commission_amount']);
+        $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertUnprocessable();
+        $payload['salesperson_id']=$sales->id;
         $this->putJson('/api/records/deals/'.$deal['id'],$payload)->assertOk();
         $this->actingAs($this->admin);
         $this->putJson('/api/records/deals/'.$deal['id'],[...$payload,'commission_percentage'=>'7'])->assertUnprocessable();

@@ -224,7 +224,10 @@ class CrmService
             $old=$id ? DB::table('deals')->find($id):null;
             if((float)($input['discount_percentage']??0)>20 && (!$old || (float)$old->discount_percentage!==(float)$input['discount_percentage'])) $this->invalid('discount_percentage','Discounts above 20% require a workflow approval. Create the deal at the standard price, then request approval.');
             // Creation always uses the server policy, including legacy clients sending their own preview.
-            if (!$id) $input['commission_percentage'] = $config['fields']['commission_percentage']['default'];
+            if (!$id) {
+                $input['salesperson_id'] = $user->id;
+                $input['commission_percentage'] = $config['fields']['commission_percentage']['default'];
+            }
             foreach (['commission_percentage','commission_rate','commission_amount','commission_potential'] as $field) {
                 if (is_array($input['attributes'] ?? null)) unset($input['attributes'][$field]);
             }
@@ -311,6 +314,9 @@ class CrmService
                 }
             }
             if ($resource === 'deals' && $before && !$this->approvedChange) {
+                if ($user->role === 'sales' && (int)($data['salesperson_id'] ?? $before->salesperson_id) !== (int)$before->salesperson_id) {
+                    $this->invalid('salesperson_id', 'Sales staff cannot reassign a deal.');
+                }
                 if (array_key_exists('commission_percentage', $data) && ($data['commission_percentage'] === null
                     ? $before->commission_percentage !== null
                     : $before->commission_percentage === null || $this->cents($data['commission_percentage']) !== $this->cents($before->commission_percentage))) {
