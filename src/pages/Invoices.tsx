@@ -22,7 +22,7 @@ export default function Invoices() {
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState(''), [status, setStatus] = useState(''), [currency, setCurrency] = useState(''), [event, setEvent] = useState('');
   const [open, setOpen] = useState(false), [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
-  const [form, setForm] = useState({name:'', deal_id:'', due_date:'', notes:''});
+  const [form, setForm] = useState({request_key:'', deal_id:'', due_date:'', notes:''});
   const deals = useRecordOptions('deals', open && can('deals.view'));
   const selectedDeal = deals.find(row => String(row.id) === form.deal_id);
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function Invoices() {
       <div><h1 className="text-3xl font-semibold text-crm-primary-text">{id?'Invoice details':'Invoices'}</h1><p className="text-crm-secondary-text mt-1">Deal-linked invoice records and current payment balances.</p></div>
       <div className="flex flex-wrap gap-2">{id && <Button variant="outline" onClick={() => navigate('/invoices')}>Back to invoices</Button>}
         <Button variant="outline" onClick={() => setRefresh(value => value+1)}>Refresh</Button>
-        {can('invoices.create') && can('deals.view') && <Button onClick={() => {setForm({name:'',deal_id:'',due_date:'',notes:''});setSaveError('');setOpen(true);}}>Create invoice</Button>}
+        {can('invoices.create') && can('deals.view') && <Button onClick={() => {setForm({request_key:crypto.randomUUID(),deal_id:'',due_date:'',notes:''});setSaveError('');setOpen(true);}}>Create invoice</Button>}
       </div>
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -83,7 +83,7 @@ export default function Invoices() {
     <Dialog open={open} onOpenChange={value => {if(!saving) setOpen(value);}}><DialogContent className="max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>Create invoice</DialogTitle><DialogDescription>Use an existing authorized deal. Its amount and currency remain authoritative.</DialogDescription></DialogHeader>
       <form className="space-y-4" onSubmit={create}>
         {saveError && <p role="alert" className="text-destructive">{saveError}</p>}
-        <div><Label htmlFor="invoice-reference">Invoice reference</Label><Input id="invoice-reference" required maxLength={255} value={form.name} onChange={e => setForm({...form,name:e.target.value})}/></div>
+        <p className="text-sm text-muted-foreground">The ERP assigns a unique invoice reference when you save.</p>
         <label className="block space-y-2">Deal<select aria-label="Invoice deal" required className="w-full rounded-md border bg-background h-10 px-3" value={form.deal_id} onChange={e => setForm({...form,deal_id:e.target.value})}><option value="">Select a deal</option>{deals.map(deal => <option key={deal.id} value={deal.id}>{deal.name} — {moneyLabel(deal.amount,deal.currency)}</option>)}</select></label>
         {selectedDeal && <p className="text-sm text-muted-foreground">Deal amount: {moneyLabel(selectedDeal.amount,selectedDeal.currency)}</p>}
         <div><Label htmlFor="invoice-due">Due date</Label><Input id="invoice-due" type="date" required value={form.due_date} onChange={e => setForm({...form,due_date:e.target.value})}/></div>

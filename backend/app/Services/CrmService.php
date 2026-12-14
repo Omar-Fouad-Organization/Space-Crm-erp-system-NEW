@@ -269,7 +269,13 @@ class CrmService
             $rules['email'][] = Rule::unique('users')->ignore($id);
             if (!$id) $rules['password'][0] = 'required';
         }
-        if (in_array($resource, ['payments','invoices'])) $rules['name'][] = Rule::unique($resource)->ignore($id);
+        if ($resource === 'payments') $rules['name'][] = Rule::unique($resource)->ignore($id);
+        if ($resource === 'invoices') {
+            // Reference is server-owned. Accept older clients but never trust their proposed number.
+            $rules['name'] = ['sometimes','nullable','string','max:255',Rule::unique('invoices')->ignore($id)];
+            if (!$id) $rules['request_key'] = ['sometimes','uuid'];
+            if (is_array($input['attributes'] ?? null)) unset($input['attributes']['name'], $input['attributes']['invoice_request_key']);
+        }
         if ($resource === 'employees') $rules['user_id'][] = Rule::unique('employees')->ignore($id);
         if ($resource === 'deals') {
             $rules['commission_percentage'][] = 'max:100';
@@ -305,6 +311,28 @@ class CrmService
             abort_if($id && !$before, 404, 'Record not found.');
             if ($resource==='messages' && $before && $before->created_by!==$user->id && !in_array($user->role,['super_admin','management'])) abort(403,'Only the author or an administrator can edit this message.');
             $data = $validated;
+            if ($resource === 'invoices') {
+                if ($before) {
+                    $data['name'] = $before->name;
+                    if (!isset($data['attributes'])) unset($data['attributes']);
+                } else {
+                    unset($data['name']);
+                    $requestKey = $data['request_key'] ?? null;
+                    unset($data['request_key']);
+                    if ($requestKey) {
+                        // Serialize retries of one form on the same deal, without limiting invoices per deal.
+                        DB::table('deals')->where('id', $data['deal_id'])->lockForUpdate()->first();
+                        $duplicate = DB::table('invoices')->where('deal_id', $data['deal_id'])
+                            ->where('created_by', $user->id)->where('attributes->invoice_request_key', $requestKey)
+                            ->lockForUpdate()->first();
+                        if ($duplicate) {
+                            abort_unless($duplicate->due_date === $data['due_date'] && (string)$duplicate->notes === (string)($data['notes'] ?? ''), 409, 'This invoice was already saved. Review it before creating another.');
+                            return $this->present('invoices', $duplicate, $user);
+                        }
+                        $data['attributes']['invoice_request_key'] = $requestKey;
+                    }
+                }
+            }
             if ($rateReview) {
                 abort_unless($before->status === 'closed_won' && in_array($user->role,['super_admin','finance'],true),403);
                 foreach ($data as $field=>$value) {
@@ -443,7 +471,11 @@ class CrmService
             else {
                 $data['created_at'] = now();
                 if ($resource !== 'users') $data['created_by'] = $user->id;
-                $id = DB::table($resource)->insertGetId($data);
+                if ($resource === 'invoices') {
+                    $id = $this->insertInvoice($data);
+                } else {
+                    $id = DB::table($resource)->insertGetId($data);
+                }
             }
             if ($resource === 'deals') {
                 if ($installments !== null && !$before) {
@@ -472,6 +504,26 @@ class CrmService
             $this->audit($resource,$id,$before ? 'update' : 'create',$user->id,$before,$after);
             return $this->present($resource,$after,$user);
         }, 3);
+    }
+
+    private function insertInvoice(array $data): int
+    {
+        // Both writes share save()'s transaction. Only the final reference is audited or committed.
+        $id = DB::table('invoices')->insertGetId([...$data, 'name' => 'pending-'.\Illuminate\Support\Str::uuid()]);
+        $prefix = 'INV-'.$data['created_at']->format('Y').'-';
+        for ($serial = $id; ; $serial++) {
+            $reference = $prefix.sprintf('%06d', $serial);
+            try {
+                DB::table('invoices')->where('id', $id)->update(['name' => $reference]);
+                return $id;
+            } catch (QueryException $e) {
+                // A legacy manual reference can occupy this slot. Only retry an actual MySQL name collision.
+                if (($e->errorInfo[1] ?? null) !== 1062 ||
+                    !DB::table('invoices')->where('name', $reference)->sharedLock()->exists()) {
+                    throw $e;
+                }
+            }
+        }
     }
 
     private function validateDeal(array &$data, $before, ?array $installments): void

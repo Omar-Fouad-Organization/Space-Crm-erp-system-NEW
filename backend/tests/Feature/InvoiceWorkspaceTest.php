@@ -13,6 +13,27 @@ class InvoiceWorkspaceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_generated_references_skip_legacy_numbers_and_survive_edits(): void
+    {
+        $f = B2BFixture::create();
+        $this->actingAs($f['user']);
+        $fields = ['deal_id'=>DB::table('deals')->where('exhibition_id',$f['event'])->value('id'), 'due_date'=>'2027-01-01'];
+        $first = [...$fields, 'request_key'=>(string)\Illuminate\Support\Str::uuid()];
+        $legacy = $this->postJson('/api/records/invoices', $first)->assertCreated()->json('data');
+        $this->postJson('/api/records/invoices', $first)->assertCreated()->assertJsonPath('data.id', $legacy['id']);
+        $this->postJson('/api/records/invoices', [...$first,'notes'=>'Different intent'])->assertConflict();
+        $this->assertDatabaseCount('invoices', 1);
+        $occupied = sprintf('INV-%s-%06d',now()->format('Y'),$legacy['id']+1);
+        DB::table('invoices')->where('id',$legacy['id'])->update(['name'=>$occupied]);
+        $payload = [...$fields,'name'=>'MANUAL','attributes'=>['name'=>'FORGED']];
+        $next = $this->postJson('/api/records/invoices',$payload)->assertCreated()->json('data');
+        $this->assertSame(sprintf('INV-%s-%06d',now()->format('Y'),$next['id']+1),$next['name']);
+        $this->putJson('/api/records/invoices/'.$next['id'],[...$fields,'name'=>'RENAMED','notes'=>'Updated'])
+            ->assertOk()->assertJsonPath('data.name',$next['name']);
+        $this->assertDatabaseHas('invoices',['id'=>$legacy['id'],'name'=>$occupied]);
+        $this->assertDatabaseMissing('invoices',['name'=>'MANUAL']);
+    }
+
     public function test_invoice_links_and_balances_use_the_existing_deal_and_reviewed_accounting_records(): void
     {
         $f = B2BFixture::create(); $owner = $f['user'];
@@ -20,8 +41,9 @@ class InvoiceWorkspaceTest extends TestCase
         $this->actingAs($owner);
         $schedule = (object) $this->postJson('/api/records/payment_schedules', ['name'=>'SYNTHETIC installment',
             'deal_id'=>$deal->id,'amount'=>'1000','due_date'=>'2027-01-01'])->assertCreated()->json('data');
-        $invoice = $this->postJson('/api/records/invoices', ['name'=>'SYNTHETIC-INV-001','deal_id'=>$deal->id,
+        $invoice = $this->postJson('/api/records/invoices', ['deal_id'=>$deal->id,
             'due_date'=>'2027-01-01','amount'=>'1.00','currency'=>'USD','status'=>'paid'])->assertCreated()->json('data');
+        $this->assertSame(sprintf('INV-%s-%06d', now()->format('Y'), $invoice['id']), $invoice['name']);
         $this->assertSame('1000.00', $invoice['amount']); $this->assertSame('EGP', $invoice['currency']);
         $this->assertSame('outstanding', $invoice['status']);
         $this->assertEquals($deal->client_id, $invoice['client_id']); $this->assertEquals($f['event'], $invoice['exhibition_id']);
@@ -40,11 +62,11 @@ class InvoiceWorkspaceTest extends TestCase
             ->assertJsonPath('data.remaining_amount','749.75')->assertJsonPath('data.status','outstanding');
         // Legacy attributes must never replace the current financial projection.
         DB::table('invoices')->where('id',$invoice['id'])->update(['attributes'=>json_encode(['status'=>'paid','amount'=>'1.00','currency'=>'USD'])]);
-        $this->getJson('/api/records/invoices?q=SYNTHETIC-INV-001')->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.status','outstanding');
+        $this->getJson('/api/records/invoices?q='.$invoice['name'])->assertOk()->assertJsonCount(1,'data')->assertJsonPath('data.0.status','outstanding');
         $this->postJson('/api/records/payments', ['name'=>'SYNTHETIC-FINAL','payment_schedule_id'=>$schedule->id,
             'amount'=>'749.75','paid_date'=>'2027-01-01','method'=>'bank_transfer'])->assertCreated();
         $this->getJson('/api/records/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('data.status','paid')->assertJsonPath('data.remaining_amount','0.00');
-        $this->postJson('/api/records/invoices', ['name'=>'SYNTHETIC-INV-001','deal_id'=>$deal->id,'due_date'=>'2027-01-01'])->assertUnprocessable();
+        $this->postJson('/api/records/invoices', ['name'=>$invoice['name'],'deal_id'=>$deal->id,'due_date'=>'2027-01-01'])->assertUnprocessable();
         $this->deleteJson('/api/records/invoices/'.$invoice['id'])->assertForbidden();
     }
 
