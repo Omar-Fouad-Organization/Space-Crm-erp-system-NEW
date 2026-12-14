@@ -103,7 +103,7 @@ class WorkflowTest extends TestCase
             ->assertCreated()
             ->json("data");
     }
-    private function cycle(string $suffix = "", bool $won = true): array
+    private function cycle(string $suffix = "", bool $won = true, ?User $creator = null): array
     {
         $client = $this->record("clients", [
             "name" => "Client " . $suffix,
@@ -142,7 +142,7 @@ class WorkflowTest extends TestCase
             "status" => $won ? "closed_won" : "talking",
             "commission_percentage" => "5",
         ];
-        $this->actingAs($this->sales);
+        $this->actingAs($creator ?? $this->sales);
         $deal = $this->record("deals", $payload);
         $this->actingAs($this->admin);
         $schedule = $this->record("payment_schedules", [
@@ -424,10 +424,7 @@ class WorkflowTest extends TestCase
     public function test_own_and_team_scope_apply_to_lists_details_links_timeline_and_pagination(): void
     {
         $f = $this->cycle("OWN");
-        $other = $this->cycle("OTHER");
-        DB::table("deals")
-            ->where("id", $other["deal"]["id"])
-            ->update(["salesperson_id" => $this->manager->id]);
+        $other = $this->cycle("OTHER", true, $this->manager);
         DB::table("users")
             ->where("id", $this->sales->id)
             ->update(["record_scope" => "own"]);

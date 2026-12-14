@@ -41,7 +41,7 @@ class GranularAuthorizationTest extends TestCase
         foreach ([$this->sales,$this->peer,$this->stranger] as $user) $this->member($user, $this->a['id']);
         $this->member($this->other, $this->b['id']);
         foreach ([[$this->sales,$this->a],[$this->peer,$this->a],[$this->stranger,$this->a],[$this->other,$this->b]] as $i=>[$user,$event]) {
-            $client=$this->save('clients',['name'=>'Client '.$i,'contact_person'=>'Synthetic','email'=>'policy'.$i.'@example.test','type'=>'exhibitor','status'=>'prospect']);
+            $client=app(CrmService::class)->save('clients',['name'=>'Client '.$i,'contact_person'=>'Synthetic','email'=>'policy'.$i.'@example.test','type'=>'exhibitor','status'=>'prospect'],$user);
             $booth=$this->save('booths',['name'=>'POLICY-'.$i,'exhibition_id'=>$event['id'],'size_sqm'=>'10','price'=>'1000','currency'=>$event['currency']]);
             $payload=['name'=>'Policy deal '.$i,'client_id'=>$client['id'],'exhibition_id'=>$event['id'],'booth_id'=>$booth['id'],'salesperson_id'=>$user->id,
                 'type'=>'booth','amount'=>'1000','currency'=>$event['currency'],'status'=>'talking','commission_percentage'=>'5'];
